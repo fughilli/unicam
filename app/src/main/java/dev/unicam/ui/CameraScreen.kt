@@ -15,7 +15,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -46,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as DrawSize
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -122,12 +123,18 @@ fun CameraScreen(vm: CameraViewModel) {
     }
 
     LaunchedEffect(displayDegrees) { vm.camera.setDisplay(displayDegrees) }
+    SideEffect { backdrop.turn = if (cam.combined) 0 else (360 - displayDegrees) % 360 }
     // The combined picture is never mirrored, unlike a plain front camera preview.
     fun toSensor(x: Float, y: Float) = if (cam.combined)
         VideoMath.uprightToSensor(x, y, VideoMath.recordingRotation(cam.sensorOrientation, (360 - displayDegrees) % 360, lens.front))
         else VideoMath.viewToSensor(x, y, cam.sensorOrientation, displayDegrees, lens.front)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        // The picture may use the whole display; what is read or touched keeps clear of cutouts and system bars.
+        val insets = WindowInsets.safeDrawing.asPaddingValues()
+        val direction = LocalLayoutDirection.current
+        val left = insets.calculateLeftPadding(direction); val right = insets.calculateRightPadding(direction)
+        val top = insets.calculateTopPadding(); val bottom = insets.calculateBottomPadding()
         // One layout tree for every shape of screen: recreating the preview would interrupt a recording.
         val side = maxWidth > maxHeight || maxWidth >= 600.dp
         // Lining up has its own buttons, which must stay within reach.
@@ -135,17 +142,17 @@ fun CameraScreen(vm: CameraViewModel) {
         val openness = animateFloatAsState(if (open) 1f else 0f, tween(280, easing = FastOutSlowInEasing), label = "controls")
         // The controls slide over the picture, which keeps its size.
         val rail = 100.dp
-        val areaW = if (side) maxWidth - rail else maxWidth
-        val drawer = minOf(320.dp, areaW * 0.6f)
-        val areaH = maxHeight
+        val areaW = maxWidth - left - right
+        val areaH = maxHeight - top - bottom
+        val drawer = minOf(320.dp, (areaW - rail) * 0.6f)
         val video = s.width.toFloat() / s.height
         val upright = (cam.sensorOrientation + displayDegrees) % 180 != 0
         val aspect = if (upright) 1 / video else video
-        val w = minOf(areaW, areaH * aspect)
+        val w = if (side) minOf(maxWidth, maxHeight * aspect) else minOf(areaW, areaH * aspect)
         val h = w / aspect
 
         Box(
-            Modifier.align(Alignment.TopStart).offset(x = (areaW - w) / 2, y = if (side) (areaH - h) / 2 else 0.dp).size(w, h)
+            Modifier.align(Alignment.TopStart).offset(x = (maxWidth - w) / 2, y = if (side) (maxHeight - h) / 2 else top).size(w, h)
                 .onGloballyPositioned { backdrop.bounds = it.boundsInRoot() }
                 .pointerInput(lens.key, displayDegrees, cam.sensorOrientation, cam.combined, adjust != null) {
                     if (adjust == null) detectPinch { zoom -> vm.update { it.copy(zoom = it.zoom * zoom) } }
@@ -189,7 +196,7 @@ fun CameraScreen(vm: CameraViewModel) {
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
 
-        Hud(Modifier.align(Alignment.TopStart).width(areaW), vm, s, cam, focusPoint != null) { focusPoint = null; vm.camera.focusAt(null) }
+        Hud(Modifier.align(Alignment.TopStart).padding(start = left, top = top).width(areaW), vm, s, cam, focusPoint != null) { focusPoint = null; vm.camera.focusAt(null) }
 
         val notes = @Composable {
             val photoNote by vm.photoNote.collectAsStateWithLifecycle()
@@ -230,24 +237,34 @@ fun CameraScreen(vm: CameraViewModel) {
         val solid = Modifier.pointerInput(Unit) { detectTapGestures { } }
 
         if (side) {
-            Column(Modifier.align(Alignment.BottomStart).width(areaW - drawer).background(Color(0x99000000)).padding(horizontal = 12.dp)) { notes() }
-            // Slides out from behind the rail, whose buttons stay where they are.
-            if (showing) Box(Modifier.align(Alignment.CenterEnd).padding(end = rail).width(drawer).fillMaxHeight().clipToBounds()) {
-                Box(Modifier.fillMaxSize().offset { IntOffset(((1 - openness.value) * drawer.toPx()).roundToInt(), 0) }.then(solid)) {
-                    Frost(backdrop, { 1f }, RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp), Modifier.matchParentSize())
-                    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.Bottom, content = controls)
-                }
+            Column(Modifier.align(Alignment.BottomStart).padding(start = left, bottom = bottom).width(areaW - drawer - rail)
+                .background(Color(0x99000000)).padding(horizontal = 12.dp)) { notes() }
+            // Slides in under the buttons, which float over the picture and stay where they are.
+            val glass = drawer + rail + right
+            if (showing) Box(
+                Modifier.align(Alignment.CenterEnd).width(glass).fillMaxHeight()
+                    .offset { IntOffset(((1 - openness.value) * glass.toPx()).roundToInt(), 0) }.then(solid)
+            ) {
+                Frost(backdrop, { 1f }, RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp), Modifier.matchParentSize())
+                Column(
+                    Modifier.fillMaxSize().padding(top = top, end = rail + right, bottom = bottom).padding(start = 14.dp, top = 10.dp, bottom = 10.dp)
+                        .graphicsLayer { alpha = openness.value }, // It passes under the buttons on the way.
+                    Arrangement.Bottom, content = controls)
             }
-            Column(Modifier.align(Alignment.CenterEnd).width(rail).fillMaxHeight().background(Color.Black).padding(horizontal = 12.dp), Arrangement.Center) {
-                if (align == null && adjust == null) Handle(!open, true, hide)
-                // Keeps its place while the drawer shows the full one.
-                Box(Modifier.graphicsLayer { alpha = 1 - openness.value }) { MicStrip(vm.audio, audio, compact = true, onClick = openMic) }
-                Shutter(vm, cam, countdown > 0, lens, true)
+            Box(Modifier.align(Alignment.CenterEnd).width(rail + right).fillMaxHeight()) {
+                // Keeps the buttons readable over a bright picture.
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = 1 - openness.value }.background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x99000000)))))
+                Column(Modifier.fillMaxSize().padding(top = top, end = right, bottom = bottom).padding(horizontal = 12.dp), Arrangement.Center) {
+                    if (align == null && adjust == null) Handle(!open, true, hide)
+                    // Keeps its place while the drawer shows the full one.
+                    Box(Modifier.graphicsLayer { alpha = 1 - openness.value }) { MicStrip(vm.audio, audio, compact = true, onClick = openMic) }
+                    Shutter(vm, cam, countdown > 0, lens, true)
+                }
             }
         } else Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(solid)) {
             Box(Modifier.matchParentSize().background(Color(0x40000000)))
             if (showing) Frost(backdrop, { openness.value }, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), Modifier.matchParentSize())
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = left, end = right, bottom = bottom).padding(horizontal = 12.dp, vertical = 4.dp)) {
                 if (align == null && adjust == null) Handle(!open, false, hide)
                 notes()
                 val time = tween<IntSize>(280, easing = FastOutSlowInEasing)

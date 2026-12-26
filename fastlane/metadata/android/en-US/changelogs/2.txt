@@ -1,0 +1,4 @@
+- The picture fills the display, with the buttons floating over it
+- The controls slide in on frosted glass under the buttons
+- Fixed the blurred background being turned sideways in landscape
+- The thermal color scale moved to the left of the picture

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -44,6 +45,11 @@ class Backdrop {
     /** Where the picture is on screen. */
     var bounds by mutableStateOf(Rect.Zero)
     var picture by mutableStateOf<ImageBitmap?>(null)
+    /**
+     * Clockwise turn that [picture] still needs. A camera drawing straight to the screen has its picture turned with the
+     * display only as it is shown, so copies are upright for the phone's natural position instead.
+     */
+    var turn by mutableStateOf(0)
 }
 
 /**
@@ -80,8 +86,12 @@ fun Frost(backdrop: Backdrop, amount: () -> Float, shape: Shape, modifier: Modif
             drawRect(Color.Black)
             val r = backdrop.bounds
             backdrop.picture?.let {
-                drawImage(it, dstOffset = IntOffset((r.left - at.x).roundToInt(), (r.top - at.y).roundToInt()),
-                    dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()), filterQuality = FilterQuality.Medium)
+                val middle = r.center - at
+                val (w, h) = if (backdrop.turn % 180 == 0) r.width to r.height else r.height to r.width
+                rotate(backdrop.turn.toFloat(), middle) {
+                    drawImage(it, dstOffset = IntOffset((middle.x - w / 2).roundToInt(), (middle.y - h / 2).roundToInt()),
+                        dstSize = IntSize(w.roundToInt(), h.roundToInt()), filterQuality = FilterQuality.Medium)
+                }
             }
         }
         // Dark enough for white text over a bright scene.

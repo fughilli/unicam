@@ -82,7 +82,8 @@ class ThermalHud {
     }
 
     private fun scaleBar(c: Canvas, w: Int, h: Int, s: Settings, low: Float, high: Float) {
-        val bar = RectF(w - 44f, h * 0.36f, w - 20f, h * 0.64f)
+        // On the left, clear of the app's buttons.
+        val bar = RectF(20f, h * 0.36f, 44f, h * 0.64f)
         shape.style = Paint.Style.FILL; shape.color = Color.BLACK
         c.drawRect(bar.left - 3, bar.top - 3, bar.right + 3, bar.bottom + 3, shape)
         shape.shader = LinearGradient(0f, bar.bottom, 0f, bar.top, s.palette.colors, null, Shader.TileMode.CLAMP)
@@ -92,7 +93,7 @@ class ThermalHud {
         for ((t, top) in listOf(high to bar.top - 64, low to bar.bottom + 10)) {
             val label = Thermal.degrees(t, s.fahrenheit)
             val tw = text.measureText(label)
-            tag(c, label, w - 16 - tw - 20, top, tw, Color.WHITE)
+            tag(c, label, 26f, top, tw, Color.WHITE)
         }
     }
 }
