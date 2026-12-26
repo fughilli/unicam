@@ -2,7 +2,6 @@ package dev.unicam.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +45,7 @@ fun <T> Choice(title: String, options: List<Pair<String, T>>, selected: T, enabl
     if (options.size < 2) return
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(title, color = Dim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fadingScroll(vertical = false), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (label, v) -> Chip(label, v == selected, enabled) { onPick(v) } }
         }
     }

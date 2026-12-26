@@ -14,6 +14,11 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        manifestPlaceholders["label"] = "UniCam"
+    }
+    buildTypes {
+        // Lives beside the released app, which is signed with another key.
+        debug { applicationIdSuffix = ".debug"; manifestPlaceholders["label"] = "UniCam debug" }
     }
     buildFeatures { compose = true }
     // An encrypted list of libraries that only Google can read. F-Droid refuses it.

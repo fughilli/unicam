@@ -34,12 +34,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -215,10 +212,10 @@ fun CameraScreen(vm: CameraViewModel) {
             if (adjust != null) AdjustCard(vm, s) else align?.let { AlignCard(vm, it, s) } ?: tab?.let { t ->
                 Column(
                     (if (side) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = areaH * 0.42f))
-                        .fillMaxWidth().verticalScroll(rememberScrollState())
+                        .fillMaxWidth().fadingScroll(vertical = true)
                 ) { PanelContent(t, s, lens, cam, audio, vm.lenses, vm.audio::retry, vm::update) { ThermalPanel(vm, s, cam) } }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fadingScroll(vertical = false).padding(vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
                 Tab.entries.forEach { t -> Chip(t.label, tab == t) { tab = if (tab == t) null else t } }
             }
             // On a short screen an open panel needs their room.
@@ -383,7 +380,7 @@ private fun ZoomRow(s: Settings, l: Lens, vm: CameraViewModel) {
             .filter { it in lo..hi }.sorted().fold(listOf<Float>()) { acc, z -> if (acc.isNotEmpty() && z / acc.last() < 1.25f) acc else acc + z }
     }
     Dial("Zoom", s.zoom, lo..hi, "%.1f×".format(s.zoom), log = true) { v -> vm.update { it.copy(zoom = v) } }
-    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fadingScroll(vertical = false), Arrangement.spacedBy(8.dp)) {
         stops.forEach { z -> Chip(if (z % 1f == 0f) "%.0f×".format(z) else "%.1f×".format(z), abs(s.zoom - z) < 0.05f) { vm.update { it.copy(zoom = z) } } }
     }
 }
