@@ -9,13 +9,15 @@ android {
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     defaultConfig {
-        applicationId = "dev.unicam"
+        applicationId = "io.github.fughilli.unicam"
         minSdk = 36
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
     }
     buildFeatures { compose = true }
+    // An encrypted list of libraries that only Google can read. F-Droid refuses it.
+    dependenciesInfo { includeInApk = false }
     // The optional accuracy checks solve many alignments at once.
     testOptions { unitTests.all { it.maxHeapSize = "3g"; it.maxParallelForks = 2 } }
     compileOptions {

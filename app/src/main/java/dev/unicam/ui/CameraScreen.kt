@@ -7,6 +7,20 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -62,6 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.log10
+import kotlin.math.roundToInt
 
 @Composable
 fun PermissionScreen(granted: StateFlow<Boolean>, needed: Array<String>, recheck: () -> Unit, content: @Composable () -> Unit) {
@@ -98,6 +113,7 @@ fun CameraScreen(vm: CameraViewModel) {
         return
     }
 
+    val backdrop = remember { Backdrop() }
     var tab by rememberSaveable { mutableStateOf<Tab?>(null) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) } // 0..1 in the preview
     LaunchedEffect(lens.key) { focusPoint = null }
@@ -118,10 +134,12 @@ fun CameraScreen(vm: CameraViewModel) {
         // One layout tree for every shape of screen: recreating the preview would interrupt a recording.
         val side = maxWidth > maxHeight || maxWidth >= 600.dp
         // Lining up has its own buttons, which must stay within reach.
-        val hidden = s.controlsHidden && align == null && adjust == null
-        val strip = side && hidden
-        val panelWidth = if (strip) 100.dp else if (side) minOf(360.dp, maxWidth * 0.45f) else maxWidth
-        val areaW = if (side) maxWidth - panelWidth else maxWidth
+        val open = !s.controlsHidden || align != null || adjust != null
+        val openness = animateFloatAsState(if (open) 1f else 0f, tween(280, easing = FastOutSlowInEasing), label = "controls")
+        // The controls slide over the picture, which keeps its size.
+        val rail = 100.dp
+        val areaW = if (side) maxWidth - rail else maxWidth
+        val drawer = minOf(320.dp, areaW * 0.6f)
         val areaH = maxHeight
         val video = s.width.toFloat() / s.height
         val upright = (cam.sensorOrientation + displayDegrees) % 180 != 0
@@ -131,6 +149,7 @@ fun CameraScreen(vm: CameraViewModel) {
 
         Box(
             Modifier.align(Alignment.TopStart).offset(x = (areaW - w) / 2, y = if (side) (areaH - h) / 2 else 0.dp).size(w, h)
+                .onGloballyPositioned { backdrop.bounds = it.boundsInRoot() }
                 .pointerInput(lens.key, displayDegrees, cam.sensorOrientation, cam.combined, adjust != null) {
                     if (adjust == null) detectPinch { zoom -> vm.update { it.copy(zoom = it.zoom * zoom) } }
                     else detectTransformGestures { at, pan, zoom, turn ->
@@ -168,7 +187,7 @@ fun CameraScreen(vm: CameraViewModel) {
                 }
         ) {
             // A surface the camera has drawn to keeps its old size for OpenGL, so the combined picture gets its own.
-            key(cam.combined) { Preview(vm.camera, cam.previewSize) }
+            key(cam.combined) { Preview(vm.camera, cam.previewSize) { backdrop.view = it } }
             Overlay(s, focusPoint, roll, cam.readout.focused)
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
@@ -191,25 +210,11 @@ fun CameraScreen(vm: CameraViewModel) {
                 Chip("Stop", false) { vm.stopAuto() }
             }
         }
-        // The strip is too narrow for text.
-        if (strip) Column(Modifier.align(Alignment.BottomStart).width(areaW).background(Color(0x99000000)).padding(horizontal = 12.dp)) { notes() }
-
-        Column(
-            Modifier.align(if (side) Alignment.CenterEnd else Alignment.BottomCenter).width(panelWidth)
-                .then(if (side) Modifier.fillMaxHeight() else Modifier)
-                .background(if (hidden) Color(0x40000000) else Color(0x99000000)).padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = if (strip) Arrangement.Center else Arrangement.Bottom,
-        ) {
-            if (align == null && adjust == null) Handle(hidden, side) { hide -> vm.update { it.copy(controlsHidden = hide) } }
-            if (!strip) notes()
-            if (hidden) {
-                MicStrip(vm.audio, audio, compact = true) { tab = Tab.MIC; vm.update { it.copy(controlsHidden = false) } }
-                Shutter(vm, cam, countdown > 0, lens, strip)
-                return@Column
-            }
+        val hide = { it: Boolean -> vm.update { s -> s.copy(controlsHidden = it) } }
+        val controls: @Composable ColumnScope.() -> Unit = {
             if (adjust != null) AdjustCard(vm, s) else align?.let { AlignCard(vm, it, s) } ?: tab?.let { t ->
                 Column(
-                    (if (side) Modifier.weight(1f) else Modifier.heightIn(max = areaH * 0.42f))
+                    (if (side) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = areaH * 0.42f))
                         .fillMaxWidth().verticalScroll(rememberScrollState())
                 ) { PanelContent(t, s, lens, cam, audio, vm.lenses, vm.audio::retry, vm::update) { ThermalPanel(vm, s, cam) } }
             }
@@ -221,7 +226,42 @@ fun CameraScreen(vm: CameraViewModel) {
                 ZoomRow(s, lens, vm)
                 MicStrip(vm.audio, audio) { tab = if (tab == Tab.MIC) null else Tab.MIC }
             }
-            Shutter(vm, cam, countdown > 0, lens, false)
+        }
+        val openMic = { tab = Tab.MIC; hide(false) }
+        val showing by remember { derivedStateOf { openness.value > 0f } }
+        // Keeps touches between the buttons from reaching the picture below.
+        val solid = Modifier.pointerInput(Unit) { detectTapGestures { } }
+
+        if (side) {
+            Column(Modifier.align(Alignment.BottomStart).width(areaW - drawer).background(Color(0x99000000)).padding(horizontal = 12.dp)) { notes() }
+            // Slides out from behind the rail, whose buttons stay where they are.
+            if (showing) Box(Modifier.align(Alignment.CenterEnd).padding(end = rail).width(drawer).fillMaxHeight().clipToBounds()) {
+                Box(Modifier.fillMaxSize().offset { IntOffset(((1 - openness.value) * drawer.toPx()).roundToInt(), 0) }.then(solid)) {
+                    Frost(backdrop, { 1f }, RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp), Modifier.matchParentSize())
+                    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.Bottom, content = controls)
+                }
+            }
+            Column(Modifier.align(Alignment.CenterEnd).width(rail).fillMaxHeight().background(Color.Black).padding(horizontal = 12.dp), Arrangement.Center) {
+                if (align == null && adjust == null) Handle(!open, true, hide)
+                // Keeps its place while the drawer shows the full one.
+                Box(Modifier.graphicsLayer { alpha = 1 - openness.value }) { MicStrip(vm.audio, audio, compact = true, onClick = openMic) }
+                Shutter(vm, cam, countdown > 0, lens, true)
+            }
+        } else Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(solid)) {
+            Box(Modifier.matchParentSize().background(Color(0x40000000)))
+            if (showing) Frost(backdrop, { openness.value }, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), Modifier.matchParentSize())
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                if (align == null && adjust == null) Handle(!open, false, hide)
+                notes()
+                val time = tween<IntSize>(280, easing = FastOutSlowInEasing)
+                AnimatedVisibility(!open, enter = expandVertically(time) + fadeIn(), exit = shrinkVertically(time) + fadeOut()) {
+                    MicStrip(vm.audio, audio, compact = true, onClick = openMic)
+                }
+                AnimatedVisibility(open, enter = expandVertically(time, Alignment.Top) + fadeIn(), exit = shrinkVertically(time, Alignment.Top) + fadeOut()) {
+                    Column(content = controls)
+                }
+                Shutter(vm, cam, countdown > 0, lens, false)
+            }
         }
     }
 }
@@ -263,11 +303,12 @@ private fun Handle(hidden: Boolean, side: Boolean, onHide: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Preview(engine: CameraEngine, size: Size?) {
+private fun Preview(engine: CameraEngine, size: Size?, onView: (SurfaceView) -> Unit) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
             SurfaceView(context).apply {
+                onView(this)
                 holder.addCallback(object : SurfaceHolder.Callback {
                     override fun surfaceCreated(h: SurfaceHolder) = Unit
                     override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hgt: Int) = engine.setSurface(h.surface, Size(w, hgt))

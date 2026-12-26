@@ -24,4 +24,4 @@ if ! adb get-state >/dev/null 2>&1; then
 fi
 ./gradlew --console=plain -q assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n dev.unicam/.MainActivity
+adb shell am start -n io.github.fughilli.unicam/dev.unicam.MainActivity

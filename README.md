@@ -50,4 +50,6 @@ Photos and video are saved in `DCIM/UniCam`, temperature files in `Documents/Uni
 
 The IX1 Go's USB protocol was worked out by [ix1usb](https://github.com/js-lm/ix1usb).
 
+UniCam was written with the help of AI (Claude). It is free to use and change under the [MIT license](LICENSE).
+
 Want to add a camera? See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,0 +1,13 @@
+UniCam aims to replace the apps that come with cheap USB cameras. Plug in a thermal camera and its picture is laid over your phone's own video, with live temperatures. Without one, it is a video recorder with manual controls that works with any microphone.
+
+- Thermal overlay that lines itself up with the phone's camera and adjusts for distance
+- Temperatures at the hottest and coldest spots and anywhere you tap, in °C or °F
+- Photos and video with the overlay in the picture, and every pixel's temperature as CSV
+- Any microphone, including Bluetooth, with live levels and a clipping warning
+- Manual exposure, focus, color and zoom
+
+Supported USB cameras: Raythink IX1 Go (thermal). Standard USB cameras and borescopes are planned.
+
+UniCam has only been tried on a Pixel 10 Pro Fold. Temperatures have not been checked against a reference, so don't rely on them for anything that matters.
+
+No ads, no tracking, and no internet permission.

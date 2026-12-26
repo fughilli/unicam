@@ -1,0 +1,1 @@
+First release. Thermal overlay for the Raythink IX1 Go, and a video recorder with manual controls and any microphone.

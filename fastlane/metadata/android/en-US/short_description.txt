@@ -1,0 +1,1 @@
+One camera app for cheap USB cameras, starting with thermal ones

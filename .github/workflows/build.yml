@@ -1,0 +1,82 @@
+name: Build
+
+# Every change is tested and gives an installable APK, under "Artifacts" on the run's page.
+# Pushing a tag like v1.2 also publishes it as a release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: yes | "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      - run: ./gradlew --console=plain testDebugUnitTest lintDebug
+
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      # F-Droid can only check signatures made by build-tools 34.
+      - run: yes | "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "build-tools;34.0.0" > /dev/null
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: grep -qF "versionName = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+      - run: ./gradlew --console=plain assembleRelease
+      - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          mkdir out
+          # Pull requests from forks cannot see the real key, so theirs get a throwaway one.
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/key.p12"; name=UniCam
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "The signing key is missing" >&2; exit 1
+          else
+            export PASSWORD=throwaway; name=UniCam-test
+            keytool -genkeypair -keystore "$RUNNER_TEMP/key.p12" -storetype PKCS12 -storepass:env PASSWORD \
+              -alias unicam -keyalg RSA -keysize 2048 -validity 30 -dname CN=test
+          fi
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/key.p12" --ks-type PKCS12 --ks-key-alias unicam --ks-pass env:PASSWORD \
+            --out "out/$name.apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          rm "$RUNNER_TEMP/key.p12"
+          "$tools/apksigner" verify --print-certs "out/$name.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: apk, path: out/*.apk, if-no-files-found: error }
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, apk]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: apk, path: out }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(grep -oE 'versionCode = [0-9]+' app/build.gradle.kts | grep -oE '[0-9]+')
+          mv out/UniCam.apk "out/UniCam-${GITHUB_REF_NAME#v}.apk"
+          gh release create "$GITHUB_REF_NAME" out/*.apk --title "UniCam ${GITHUB_REF_NAME#v}" \
+            --notes-file "fastlane/metadata/android/en-US/changelogs/$code.txt"
