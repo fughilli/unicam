@@ -23,12 +23,10 @@ UniCam is a video recorder with manual controls that works with any microphone, 
 
 ## Install
 
-You need Android 16 or later. UniCam has only been tried on a Pixel 10 Pro Fold. There is no ready-made download yet, so
-build it with the Android SDK and Java 21:
+Download the APK from the [latest release](https://github.com/fughilli/unicam/releases/latest) and open it on your phone.
+[Obtainium](https://github.com/ImranR98/Obtainium) can keep it up to date.
 
-1. On the phone, turn on **Developer options > Wireless debugging**.
-2. Pair once with `PHONE=<phone's IP address> ./load.sh pair <pairing port>`.
-3. Run `PHONE=<phone's IP address> ./load.sh connect <port>` to build, install and open the app.
+You need Android 16 or later. UniCam has only been tried on a Pixel 10 Pro Fold.
 
 ## Using a thermal camera
 

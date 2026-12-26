@@ -1,5 +1,18 @@
 # Working on UniCam
 
+## Building
+
+You need the Android SDK and Java 21. Turn on **Developer options > Wireless debugging** on the phone, then:
+
+1. Pair once with `PHONE=<phone's IP address> ./load.sh pair <pairing port>`.
+2. Run `PHONE=<phone's IP address> ./load.sh connect <port>` to build, install and open a debug version. It sits beside
+   the released app.
+
+## Releasing
+
+Raise `versionCode` and `versionName` in `app/build.gradle.kts`, describe the changes in
+`fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`, and push a tag like `v1.1`.
+
 ## Adding a camera
 
 1. Write a `UsbCameraDriver` in `usb/` and add it to `UsbCameras.drivers`.
