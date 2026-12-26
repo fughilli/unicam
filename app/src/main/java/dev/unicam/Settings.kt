@@ -94,6 +94,8 @@ data class Settings(
     val grid: Boolean = true,
     val level: Boolean = true,
     val timerSec: Int = 0,
+    /** Only the record row and mic level show, to leave room for the picture. */
+    val controlsHidden: Boolean = false,
 ) {
     fun delayFor(key: String?) = micDelayMs[key ?: BUILT_IN] ?: 0
     fun autoBitrateMbps(): Int = VideoMath.autoBitrateMbps(width, height, fps, codec, hdr)

@@ -12,9 +12,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,8 +36,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as DrawSize
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -109,7 +117,10 @@ fun CameraScreen(vm: CameraViewModel) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
         // One layout tree for every shape of screen: recreating the preview would interrupt a recording.
         val side = maxWidth > maxHeight || maxWidth >= 600.dp
-        val panelWidth = if (side) minOf(360.dp, maxWidth * 0.45f) else maxWidth
+        // Lining up has its own buttons, which must stay within reach.
+        val hidden = s.controlsHidden && align == null && adjust == null
+        val strip = side && hidden
+        val panelWidth = if (strip) 100.dp else if (side) minOf(360.dp, maxWidth * 0.45f) else maxWidth
         val areaW = if (side) maxWidth - panelWidth else maxWidth
         val areaH = maxHeight
         val video = s.width.toFloat() / s.height
@@ -121,11 +132,10 @@ fun CameraScreen(vm: CameraViewModel) {
         Box(
             Modifier.align(Alignment.TopStart).offset(x = (areaW - w) / 2, y = if (side) (areaH - h) / 2 else 0.dp).size(w, h)
                 .pointerInput(lens.key, displayDegrees, cam.sensorOrientation, cam.combined, adjust != null) {
-                    detectTransformGestures { at, pan, zoom, turn ->
-                        if (adjust != null) {
-                            val to = at + pan
-                            vm.adjustBy(toSensor(at.x / size.width, at.y / size.height), toSensor(to.x / size.width, to.y / size.height), zoom, turn * Math.PI / 180)
-                        } else if (zoom != 1f) vm.update { it.copy(zoom = it.zoom * zoom) }
+                    if (adjust == null) detectPinch { zoom -> vm.update { it.copy(zoom = it.zoom * zoom) } }
+                    else detectTransformGestures { at, pan, zoom, turn ->
+                        val to = at + pan
+                        vm.adjustBy(toSensor(at.x / size.width, at.y / size.height), toSensor(to.x / size.width, to.y / size.height), zoom, turn * Math.PI / 180)
                     }
                 }
                 .pointerInput(lens.key, displayDegrees, cam.sensorOrientation, cam.combined) {
@@ -146,18 +156,14 @@ fun CameraScreen(vm: CameraViewModel) {
                     }
                 }
                 .pointerInput(lens.key, displayDegrees, cam.sensorOrientation, cam.combined) {
-                    var held: Int? = null
-                    detectDragGestures(
-                        onDragStart = { p ->
-                            val (u, v) = toSensor(p.x / size.width, p.y / size.height)
-                            held = if (cam.combined && vm.align.value == null && vm.adjust.value == null) vm.thermal.spotNear(u, v) else null
-                        },
-                        onDragEnd = { held = null }, onDragCancel = { held = null },
-                    ) { change, _ ->
-                        held?.let {
-                            val (u, v) = toSensor(change.position.x / size.width, change.position.y / size.height)
-                            vm.thermal.moveSpot(it, u, v)
-                        }
+                    // Takes the finger only when it lands on a measuring point, and leaves the rest to the other gestures.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val (u, v) = toSensor(down.position.x / size.width, down.position.y / size.height)
+                        val held = (if (cam.combined && vm.align.value == null && vm.adjust.value == null) vm.thermal.spotNear(u, v) else null) ?: return@awaitEachGesture
+                        fun move(p: Offset) { val (x, y) = toSensor(p.x / size.width, p.y / size.height); vm.thermal.moveSpot(held, x, y) }
+                        val start = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume(); move(change.position) } ?: return@awaitEachGesture
+                        drag(start.id) { it.consume(); move(it.position) }
                     }
                 }
         ) {
@@ -169,12 +175,7 @@ fun CameraScreen(vm: CameraViewModel) {
 
         Hud(Modifier.align(Alignment.TopStart).width(areaW), vm, s, cam, focusPoint != null) { focusPoint = null; vm.camera.focusAt(null) }
 
-        Column(
-            Modifier.align(if (side) Alignment.CenterEnd else Alignment.BottomCenter).width(panelWidth)
-                .then(if (side) Modifier.fillMaxHeight() else Modifier)
-                .background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
+        val notes = @Composable {
             val photoNote by vm.photoNote.collectAsStateWithLifecycle()
             photoNote?.let { note ->
                 LaunchedEffect(note) { delay(3000); vm.clearPhotoNote() }
@@ -188,6 +189,23 @@ fun CameraScreen(vm: CameraViewModel) {
             auto?.let {
                 Note(it)
                 Chip("Stop", false) { vm.stopAuto() }
+            }
+        }
+        // The strip is too narrow for text.
+        if (strip) Column(Modifier.align(Alignment.BottomStart).width(areaW).background(Color(0x99000000)).padding(horizontal = 12.dp)) { notes() }
+
+        Column(
+            Modifier.align(if (side) Alignment.CenterEnd else Alignment.BottomCenter).width(panelWidth)
+                .then(if (side) Modifier.fillMaxHeight() else Modifier)
+                .background(if (hidden) Color(0x40000000) else Color(0x99000000)).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = if (strip) Arrangement.Center else Arrangement.Bottom,
+        ) {
+            if (align == null && adjust == null) Handle(hidden, side) { hide -> vm.update { it.copy(controlsHidden = hide) } }
+            if (!strip) notes()
+            if (hidden) {
+                MicStrip(vm.audio, audio, compact = true) { tab = Tab.MIC; vm.update { it.copy(controlsHidden = false) } }
+                Shutter(vm, cam, countdown > 0, lens, strip)
+                return@Column
             }
             if (adjust != null) AdjustCard(vm, s) else align?.let { AlignCard(vm, it, s) } ?: tab?.let { t ->
                 Column(
@@ -203,8 +221,44 @@ fun CameraScreen(vm: CameraViewModel) {
                 ZoomRow(s, lens, vm)
                 MicStrip(vm.audio, audio) { tab = if (tab == Tab.MIC) null else Tab.MIC }
             }
-            Shutter(vm, cam, countdown > 0, lens)
+            Shutter(vm, cam, countdown > 0, lens, false)
         }
+    }
+}
+
+/** Two fingers moving apart or together. Sees them first and keeps them, so that they never also count as a tap or a drag. */
+private suspend fun PointerInputScope.detectPinch(onZoom: (Float) -> Unit) = awaitEachGesture {
+    do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.changes.count { it.pressed } >= 2) {
+            val zoom = event.calculateZoom()
+            if (zoom != 1f) onZoom(zoom)
+            event.changes.forEach { it.consume() }
+        }
+    } while (event.changes.any { it.pressed })
+}
+
+/** Collapses the controls, or brings them back, by a tap or a swipe. The arrow points the way they will go. */
+@Composable
+private fun Handle(hidden: Boolean, side: Boolean, onHide: (Boolean) -> Unit) {
+    val set by rememberUpdatedState(onHide)
+    Canvas(
+        Modifier.fillMaxWidth().height(36.dp)
+            .pointerInput(side) {
+                var moved = 0f
+                detectDragGestures(onDragStart = { moved = 0f }) { _, by ->
+                    val before = moved
+                    moved += if (side) by.x else by.y
+                    val far = 24.dp.toPx()
+                    if (abs(moved) > far && abs(before) <= far) set(moved > 0)
+                }
+            }
+            .clickable(role = Role.Button) { onHide(!hidden) }
+            .semantics { contentDescription = if (hidden) "Show controls" else "Hide controls" }
+    ) {
+        val a = 11.dp.toPx(); val b = 5.dp.toPx() * if (hidden) -1 else 1
+        fun at(along: Float, out: Float) = center + if (side) Offset(out, along) else Offset(along, out)
+        for (end in listOf(-a, a)) drawLine(Color.White, at(end, -b / 2), at(0f, b / 2), 3.dp.toPx(), StrokeCap.Round)
     }
 }
 
@@ -295,15 +349,15 @@ private fun ZoomRow(s: Settings, l: Lens, vm: CameraViewModel) {
 
 /** Always visible, so you can see which mic is live, and that it hears you, before you record. */
 @Composable
-private fun MicStrip(engine: AudioEngine, audio: AudioState, onClick: () -> Unit) {
+private fun MicStrip(engine: AudioEngine, audio: AudioState, compact: Boolean = false, onClick: () -> Unit) {
     val levels by engine.levels.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x26FFFFFF)).clickable(onClick = onClick).padding(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x26FFFFFF)).clickable(onClickLabel = "Mic settings", onClick = onClick).padding(if (compact) 6.dp else 10.dp)) {
+        if (compact) { if (levels.clipping != Clipping.NONE || levels.clippedInTake) ClipLight(levels) } else Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Mic: ${audio.activeName ?: "starting…"}", Modifier.weight(1f), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             ClipLight(levels)
         }
-        audio.status?.let { Text(it, color = if (audio.warning) Color(0xFFFFB4A9) else Dim, fontSize = 13.sp) }
-        Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(if (audio.stereo) 12.dp else 6.dp)) {
+        audio.status?.takeIf { !compact || audio.warning }?.let { Text(it, color = if (audio.warning) Color(0xFFFFB4A9) else Dim, fontSize = 13.sp) }
+        Canvas(Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 6.dp).height(if (audio.stereo) 12.dp else 6.dp)) {
             fun bar(level: Float, y: Float) {
                 val db = if (level > 0) 20 * log10(level) else -60f
                 val color = when { levels.clipping != Clipping.NONE -> Color(0xFFE53935); db > -9 -> Color(0xFFFFC857); else -> Color(0xFF7CE38B) }
@@ -335,23 +389,23 @@ private fun ClipLight(levels: Levels) {
 }
 
 @Composable
-private fun Shutter(vm: CameraViewModel, cam: CameraState, counting: Boolean, lens: Lens) {
+private fun Shutter(vm: CameraViewModel, cam: CameraState, counting: Boolean, lens: Lens, upright: Boolean) {
     val recording = cam.rec == RecState.RECORDING || cam.rec == RecState.PAUSED
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f), Alignment.Center) {
-            if (recording) Chip(if (cam.rec == RecState.PAUSED) "Resume" else "Pause", false) { vm.camera.togglePause() }
-            else {
-                val clips by vm.clips.collectAsStateWithLifecycle()
-                val thumb = rememberThumbnail(vm.clipStore, clips.firstOrNull(), 256)
-                if (clips.isNotEmpty()) Box(
-                    Modifier.size(60.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape).background(Color(0xFF333333))
-                        .clickable(enabled = cam.rec == RecState.IDLE, role = Role.Button) { vm.openViewer() }
-                        .semantics { contentDescription = "Play last clip" }
-                ) { thumb?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
-            }
+    val left = @Composable {
+        if (recording) Chip(if (cam.rec == RecState.PAUSED) "Resume" else "Pause", false) { vm.camera.togglePause() }
+        else {
+            val clips by vm.clips.collectAsStateWithLifecycle()
+            val thumb = rememberThumbnail(vm.clipStore, clips.firstOrNull(), 256)
+            if (clips.isNotEmpty()) Box(
+                Modifier.size(60.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape).background(Color(0xFF333333))
+                    .clickable(enabled = cam.rec == RecState.IDLE, role = Role.Button) { vm.openViewer() }
+                    .semantics { contentDescription = "Play last clip" }
+            ) { thumb?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
         }
-        val enabled = cam.ready || recording
-        val label = when { recording -> "Stop recording"; counting -> "Cancel timer"; else -> "Start recording" }
+    }
+    val enabled = cam.ready || recording
+    val label = when { recording -> "Stop recording"; counting -> "Cancel timer"; else -> "Start recording" }
+    val record = @Composable {
         Box(
             Modifier.size(76.dp).border(4.dp, if (enabled) Color.White else Color.Gray, CircleShape).clip(CircleShape)
                 .clickable(enabled = enabled, role = Role.Button) { vm.toggleRecording() }.semantics { contentDescription = label },
@@ -361,12 +415,18 @@ private fun Shutter(vm: CameraViewModel, cam: CameraState, counting: Boolean, le
             if (recording || counting) Box(Modifier.size(30.dp).background(red, RoundedCornerShape(6.dp)))
             else Box(Modifier.size(58.dp).background(red, CircleShape))
         }
-        Box(Modifier.weight(1f), Alignment.Center) {
-            val other = vm.lenses.firstOrNull { it.front != lens.front && it.physicalId == null }
-            if (cam.rec == RecState.SAVING) Text("Saving…", color = Dim, fontSize = 14.sp)
-            else if (cam.combined) Chip("Photo", false, enabled) { vm.takePhoto() }
-            else if (other != null) Chip("Flip", false, !recording) { vm.update { it.copy(lensKey = other.key, zoom = 1f) } }
-        }
+    }
+    val right = @Composable {
+        val other = vm.lenses.firstOrNull { it.front != lens.front && it.physicalId == null }
+        if (cam.rec == RecState.SAVING) Text("Saving…", color = Dim, fontSize = 14.sp)
+        else if (cam.combined) Chip("Photo", false, enabled) { vm.takePhoto() }
+        else if (other != null) Chip("Flip", false, !recording) { vm.update { it.copy(lensKey = other.key, zoom = 1f) } }
+    }
+    if (upright) Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) { right(); record(); left() }
+    else Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), Alignment.Center) { left() }
+        record()
+        Box(Modifier.weight(1f), Alignment.Center) { right() }
     }
 }
 

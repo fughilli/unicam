@@ -11,7 +11,7 @@ export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21}"
 
 case "${1:-}" in
     pair) exec adb pair "$PHONE:${2:?Give the port from the pairing dialog}" ;;
-    log) exec adb logcat -v color -s UniCam.Camera UniCam.Audio UniCam.Recorder UniCam.Thermal UniCam.Compositor AndroidRuntime ;;
+    log) exec adb logcat -v color -s UniCam.Camera UniCam.Audio UniCam.Recorder UniCam.Thermal UniCam.Usb UniCam.Compositor AndroidRuntime ;;
     connect) adb connect "$PHONE:${2:?Give the port from the Wireless debugging screen}" ;;
     "") ;;
     *) sed -n '2,6p' "$0"; exit 1 ;;
