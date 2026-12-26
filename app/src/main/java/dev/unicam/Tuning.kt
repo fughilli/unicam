@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.hardware.camera2.CameraMetadata as CM
 import android.hardware.camera2.CaptureRequest

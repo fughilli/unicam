@@ -1,4 +1,4 @@
-package dev.miccam.ui
+package dev.unicam.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,16 +10,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.miccam.Align
-import dev.miccam.CameraState
-import dev.miccam.CameraViewModel
-import dev.miccam.Link
-import dev.miccam.Palette
-import dev.miccam.RecState
-import dev.miccam.Settings
-import dev.miccam.Thermal
-import dev.miccam.ThermalGeometry
-import dev.miccam.ThermalMode
+import dev.unicam.Align
+import dev.unicam.CameraState
+import dev.unicam.CameraViewModel
+import dev.unicam.Link
+import dev.unicam.Palette
+import dev.unicam.RecState
+import dev.unicam.Settings
+import dev.unicam.Thermal
+import dev.unicam.ThermalGeometry
+import dev.unicam.ThermalMode
 import kotlin.math.roundToInt
 
 @Composable

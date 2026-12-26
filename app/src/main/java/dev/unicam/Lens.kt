@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.hardware.camera2.CameraCharacteristics as CC
 import android.hardware.camera2.CameraManager

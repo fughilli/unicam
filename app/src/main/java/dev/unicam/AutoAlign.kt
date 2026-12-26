@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import kotlin.math.PI
 import kotlin.math.abs

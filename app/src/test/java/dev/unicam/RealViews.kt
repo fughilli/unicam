@@ -1,11 +1,11 @@
-package dev.miccam
+package dev.unicam
 
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.DataInputStream
 import java.io.File
 
-/** Runs alignment on views saved by the app. Runs only when MICCAM_REAL names their folder. */
+/** Runs alignment on views saved by the app. Runs only when UNICAM_REAL names their folder. */
 class RealViews {
     private fun load(f: File) = DataInputStream(f.inputStream().buffered()).use { i ->
         val w = i.readInt(); val h = i.readInt(); val d = i.readDouble(); val rays = Mat3(DoubleArray(9) { i.readDouble() })
@@ -16,7 +16,7 @@ class RealViews {
     }
 
     @Test fun solve() {
-        val dir = System.getenv("MICCAM_REAL"); assumeTrue(dir != null)
+        val dir = System.getenv("UNICAM_REAL"); assumeTrue(dir != null)
         val pairs = File(dir!!).listFiles()!!.filter { it.name.endsWith(".bin") }.sorted().map(::load)
         val views = pairs.map { AutoAlign.View(it) }
         val g = ThermalGeometry.guess(90, 0)

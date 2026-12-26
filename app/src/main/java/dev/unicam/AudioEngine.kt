@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -317,7 +317,7 @@ class AudioEngine(context: Context) {
     }
 
     companion object {
-        private const val TAG = "MicCam.Audio"
+        private const val TAG = "UniCam.Audio"
         private const val MAX_RELINKS = 3
         /** Just under 1, as codecs and resampling shave a little off a flattened peak. */
         private const val FULL_SCALE = 0.985f

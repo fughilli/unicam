@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
@@ -295,7 +295,7 @@ class Compositor(private val frame: Size, private val thermal: Thermal, private 
     }
 
     private companion object {
-        const val TAG = "MicCam.Compositor"
+        const val TAG = "UniCam.Compositor"
 
         const val VERTEX = """#version 300 es
 layout(location = 0) in vec2 position;

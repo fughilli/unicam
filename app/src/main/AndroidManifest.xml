@@ -12,8 +12,8 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="MicCam"
-        android:theme="@style/Theme.MicCam">
+        android:label="UniCam"
+        android:theme="@style/Theme.UniCam">
         <!-- Folding or rotating must not recreate the activity, so all size changes are handled in place. -->
         <activity
             android:name=".MainActivity"

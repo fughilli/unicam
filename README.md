@@ -1,8 +1,17 @@
-# MicCam
+# UniCam
 
-A video recorder for the Pixel 10 Pro Fold that records sound from any input Android offers, Bluetooth mics included,
-and can overlay and measure temperatures from a Raythink IX1 Go USB thermal camera.
-Needs Android 16 (API 36) or later. Clips are saved to `DCIM/MicCam`.
+An Android camera app meant to replace the vendor apps that come with inexpensive USB cameras: thermal cameras,
+borescopes, microscopes and the like. The goal is one app that handles all of them, with full manual control, recording
+with any microphone, and measurement where the camera allows it.
+
+Needs Android 16 (API 36) or later. Built for and used only on a Pixel 10 Pro Fold so far. Clips are saved to `DCIM/UniCam`.
+
+| Camera | Status |
+| --- | --- |
+| The phone's own cameras | Works: manual controls, any microphone including Bluetooth |
+| Raythink IX1 Go thermal (3474:1200) | Works: live overlay, temperature points. Recording and photos with it are untested |
+| Standard USB video cameras (UVC), which includes many borescopes | Planned |
+| Borescopes and others with their own protocols | Planned |
 
 ## Load it on the phone
 
@@ -53,13 +62,13 @@ a reference.
 - Video stabilization and HDR are off while the pictures are combined, since stabilization shifts one against the other.
 - The module does not calibrate itself. The app runs its shutter 1, 10, 30, 60, 120 and 180 s after starting, then every
   2 minutes.
-- Photos go to `DCIM/MicCam`, their temperatures to `Documents/MicCam` as CSV. Video keeps the picture and labels only.
+- Photos go to `DCIM/UniCam`, their temperatures to `Documents/UniCam` as CSV. Video keeps the picture and labels only.
 - The phone's port is taken, so use wireless debugging to load the app.
 
 The USB protocol was worked out by [ix1usb](https://github.com/js-lm/ix1usb); see `THIRD_PARTY_NOTICES`.
 
 ## Tests
 
-`./gradlew testDebugUnitTest`. Two accuracy checks are skipped unless given data: `MICCAM_PAIRS` names a file of
+`./gradlew testDebugUnitTest`. Two accuracy checks are skipped unless given data: `UNICAM_PAIRS` names a file of
 visible/infrared pairs (320×180 bytes each, e.g. from [RoadScene](https://github.com/hanna-xu/RoadScene)), and
-`MICCAM_REAL` a folder of views that debug builds save in the app's `files/align`.
+`UNICAM_REAL` a folder of views that debug builds save in the app's `files/align`.

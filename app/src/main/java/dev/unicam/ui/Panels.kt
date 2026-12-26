@@ -1,4 +1,4 @@
-package dev.miccam.ui
+package dev.unicam.ui
 
 import android.hardware.camera2.CameraMetadata as CM
 import android.media.MediaRecorder.AudioSource
@@ -16,7 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.miccam.*
+import dev.unicam.*
 import android.util.Size
 import kotlin.math.roundToInt
 

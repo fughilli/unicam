@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.MicCam" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.UniCam" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>

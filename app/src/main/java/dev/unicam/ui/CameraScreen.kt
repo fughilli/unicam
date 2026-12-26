@@ -1,4 +1,4 @@
-package dev.miccam.ui
+package dev.unicam.ui
 
 import android.content.Intent
 import android.view.OrientationEventListener
@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.miccam.*
+import dev.unicam.*
 import android.util.Size
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -64,7 +64,7 @@ fun PermissionScreen(granted: StateFlow<Boolean>, needed: Array<String>, recheck
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { asked = true; recheck() }
     LaunchedEffect(Unit) { if (!asked) launcher.launch(needed) }
     Column(Modifier.fillMaxSize().background(Color.Black).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Text("MicCam needs the camera and microphone to record video.", color = Color.White, fontSize = 18.sp, textAlign = TextAlign.Center)
+        Text("UniCam needs the camera and microphone to record video.", color = Color.White, fontSize = 18.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
         Button(onClick = { launcher.launch(needed) }) { Text("Allow access") }
         if (asked) {

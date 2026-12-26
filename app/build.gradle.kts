@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.miccam"
+    namespace = "dev.unicam"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     defaultConfig {
-        applicationId = "dev.miccam"
+        applicationId = "dev.unicam"
         minSdk = 36
         targetSdk = 37
         versionCode = 1

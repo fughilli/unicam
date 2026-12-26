@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice

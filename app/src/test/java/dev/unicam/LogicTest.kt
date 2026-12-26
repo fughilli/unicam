@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import org.junit.Assert.*
 import org.junit.Test

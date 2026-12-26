@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.content.ContentValues
 import android.content.Context
@@ -358,12 +358,12 @@ class ClipRecorder(private val context: Context, val spec: VideoSpec) {
     }
 
     private fun createFile() {
-        val name = "MicCam_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS")) + ".mp4"
+        val name = "UniCam_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS")) + ".mp4"
         val resolver = context.contentResolver
         val target = checkNotNull(resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/MicCam")
+            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/UniCam")
             put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
             put(MediaStore.Video.Media.IS_PENDING, 1)
         })) { "Could not create a file" }
@@ -372,7 +372,7 @@ class ClipRecorder(private val context: Context, val spec: VideoSpec) {
     }
 
     private companion object {
-        const val TAG = "MicCam.Recorder"
+        const val TAG = "UniCam.Recorder"
         val SILENCE = ShortArray(AudioEngine.CHUNK_FRAMES * 2)
     }
 }

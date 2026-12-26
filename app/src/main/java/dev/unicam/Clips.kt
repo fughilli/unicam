@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.content.ContentUris
 import android.content.ContentValues
@@ -25,7 +25,7 @@ class Clips(private val context: Context) {
             MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
             arrayOf(c, MediaStore.Video.Media.DATE_TAKEN, MediaStore.Video.Media.SIZE, type),
             "$type IN (${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO}) AND ${MediaStore.Video.Media.RELATIVE_PATH} = ? AND ${MediaStore.Video.Media.OWNER_PACKAGE_NAME} = ?",
-            arrayOf("DCIM/MicCam/", context.packageName), "${MediaStore.Video.Media.DATE_ADDED} DESC, $c DESC",
+            arrayOf("DCIM/UniCam/", context.packageName), "${MediaStore.Video.Media.DATE_ADDED} DESC, $c DESC",
         )?.use {
             while (it.moveToNext()) {
                 val photo = it.getInt(3) == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
@@ -36,13 +36,13 @@ class Clips(private val context: Context) {
         out
     }
 
-    /** Saves a photo and, when given, its temperatures as `Documents/MicCam/<same name>.csv`. */
+    /** Saves a photo and, when given, its temperatures as `Documents/UniCam/<same name>.csv`. */
     suspend fun savePhoto(bitmap: Bitmap, csv: String?): Uri = withContext(Dispatchers.IO) {
-        val name = "MicCam_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"))
-        val saved = write(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "$name.jpg", "image/jpeg", "DCIM/MicCam") {
+        val name = "UniCam_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"))
+        val saved = write(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "$name.jpg", "image/jpeg", "DCIM/UniCam") {
             check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) { "Could not encode the photo" }
         }
-        if (csv != null) write(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), "$name.csv", "text/csv", "Documents/MicCam") { it.write(csv.toByteArray()) }
+        if (csv != null) write(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), "$name.csv", "text/csv", "Documents/UniCam") { it.write(csv.toByteArray()) }
         saved
     }
 

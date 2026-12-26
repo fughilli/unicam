@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.Manifest
 import android.app.Application
@@ -16,9 +16,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.miccam.ui.CameraScreen
-import dev.miccam.ui.PermissionScreen
-import dev.miccam.ui.Viewer
+import dev.unicam.ui.CameraScreen
+import dev.unicam.ui.PermissionScreen
+import dev.unicam.ui.Viewer
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.combine
@@ -241,7 +241,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                     if (taken < FIRST_SOLVE || taken % 2 != 0) continue
                     val guess = ThermalGeometry.guess(l.sensorOrientation, thermal.pose(_settings.value, l).turn)
                     val r = withContext(Dispatchers.Default) { AutoAlign.solve(views.toList(), guess) }
-                    Log.i("MicCam.Thermal", "align: $taken views, score %.3f, halves %.1f px apart, ${r.pose}".format(r.score, r.disagreement))
+                    Log.i("UniCam.Thermal", "align: $taken views, score %.3f, halves %.1f px apart, ${r.pose}".format(r.score, r.disagreement))
                     if (r.sure) {
                         update { it.copy(thermalPoses = it.thermalPoses + (l.key to r.pose)) }
                         _auto.value = "Lined up from $taken views."
@@ -270,7 +270,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                 if (thermal.state.value.calibrating || !motion.still()) continue
                 val pair = withTimeoutOrNull(1000) { grabPair() } ?: continue
                 val view = withContext(Dispatchers.Default) { AutoAlign.View(pair) }
-                if (pair.field != null) thermal.onOffset(withContext(Dispatchers.Default) { AutoAlign.offset(view, pose) }.also { Log.i("MicCam.Thermal", "laser offset $it") })
+                if (pair.field != null) thermal.onOffset(withContext(Dispatchers.Default) { AutoAlign.offset(view, pose) }.also { Log.i("UniCam.Thermal", "laser offset $it") })
                 else thermal.onMatch(withContext(Dispatchers.Default) { AutoAlign.depth(view, pose, thermal.focusDiopters) })
             }
         } finally { motion.stop(this) }

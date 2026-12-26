@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 /** Maps capture clock times to positions in the clip, cutting out pauses. Thread-safe. */
 class Timeline(startNs: Long) {

@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -456,8 +456,8 @@ class Thermal(private val context: Context) {
     }
 
     companion object {
-        private const val TAG = "MicCam.Thermal"
-        private const val PERMISSION = "dev.miccam.USB_PERMISSION"
+        private const val TAG = "UniCam.Thermal"
+        private const val PERMISSION = "dev.unicam.USB_PERMISSION"
         private const val MIN_SPAN = 3f
         /** Seconds after starting. Drift is fastest at first. */
         private val WARM_UP = intArrayOf(1, 10, 30, 60, 120, 180)

@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -6,10 +6,10 @@ import java.io.File
 import kotlin.math.exp
 import kotlin.random.Random
 
-/** Accuracy on real visible/infrared photo pairs. Runs only when MICCAM_PAIRS names a file of 320×180 byte pictures, visible then infrared. */
+/** Accuracy on real visible/infrared photo pairs. Runs only when UNICAM_PAIRS names a file of 320×180 byte pictures, visible then infrared. */
 class AutoAlignBench {
     @Test fun recoversKnownPoses() {
-        val path = System.getenv("MICCAM_PAIRS"); assumeTrue(path != null)
+        val path = System.getenv("UNICAM_PAIRS"); assumeTrue(path != null)
         val bytes = File(path!!).readBytes(); val size = 320 * 180
         fun pic(i: Int) = FloatArray(size) { (bytes[i * size + it].toInt() and 255).toFloat() }
         val count = bytes.size / size / 2
@@ -43,7 +43,7 @@ class AutoAlignBench {
     }
 
     @Test fun measuresDistance() {
-        val path = System.getenv("MICCAM_PAIRS"); assumeTrue(path != null)
+        val path = System.getenv("UNICAM_PAIRS"); assumeTrue(path != null)
         val bytes = File(path!!).readBytes(); val size = 320 * 180
         fun pic(i: Int) = FloatArray(size) { (bytes[i * size + it].toInt() and 255).toFloat() }
         val count = bytes.size / size / 2

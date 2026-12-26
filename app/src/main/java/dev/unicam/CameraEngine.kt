@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -439,7 +439,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
     private fun post(block: () -> Unit) { handler.post(block) }
 
     companion object {
-        private const val TAG = "MicCam.Camera"
+        private const val TAG = "UniCam.Camera"
         const val LASER_ON = "com.google.pixel.experimental2023.rangingDistanceEnabled"
         private const val LASER_ZONES = "com.google.pixel.experimental2023.rangingDistance"
         private val RANGE_KEYS = listOf("rangingDistance", "afTof", "afObjectDistance")

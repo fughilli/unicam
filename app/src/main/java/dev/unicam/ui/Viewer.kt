@@ -1,4 +1,4 @@
-package dev.miccam.ui
+package dev.unicam.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -31,9 +31,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import dev.miccam.CameraViewModel
-import dev.miccam.Clip
-import dev.miccam.Clips
+import dev.unicam.CameraViewModel
+import dev.unicam.Clip
+import dev.unicam.Clips
 import java.text.DateFormat
 import java.util.Date
 

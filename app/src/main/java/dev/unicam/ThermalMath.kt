@@ -1,4 +1,4 @@
-package dev.miccam
+package dev.unicam
 
 import kotlinx.serialization.Serializable
 import kotlin.math.PI
