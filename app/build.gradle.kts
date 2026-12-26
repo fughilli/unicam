@@ -16,6 +16,8 @@ android {
         versionName = "1.0"
     }
     buildFeatures { compose = true }
+    // The optional accuracy checks solve many alignments at once.
+    testOptions { unitTests.all { it.maxHeapSize = "3g"; it.maxParallelForks = 2 } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

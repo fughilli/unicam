@@ -1,13 +1,10 @@
 package dev.unicam
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import java.io.DataOutputStream
-import java.io.File
 import kotlin.math.sqrt
 
 /** Tells when the phone is held still, and whether it has turned since the last view was kept. */
@@ -47,23 +44,5 @@ class Motion(context: Context) : SensorEventListener {
     private companion object {
         const val STILL = 0.08f // rad/s
         const val NEW_VIEW = 0.15f // rad
-    }
-}
-
-/** In debug builds, keeps the last run's views in the app's private storage so that a bad alignment can be looked into. */
-class AlignDump(context: Context) {
-    private val dir = File(context.filesDir, "align").takeIf { context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 }
-    private var n = 0
-    init { dir?.run { deleteRecursively(); mkdirs() } }
-
-    fun add(p: ViewPair) {
-        val d = dir ?: return
-        DataOutputStream(File(d, "%02d.bin".format(n++)).outputStream().buffered()).use { o ->
-            o.writeInt(p.w); o.writeInt(p.h); o.writeDouble(p.diopters)
-            p.rays.m.forEach(o::writeDouble)
-            p.luma.forEach { o.writeByte(it.toInt()) }
-            p.celsius.forEach(o::writeFloat)
-            p.zones?.forEach(o::writeFloat)
-        }
     }
 }

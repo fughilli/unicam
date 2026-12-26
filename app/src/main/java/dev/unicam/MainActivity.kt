@@ -16,6 +16,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.unicam.thermal.*
 import dev.unicam.ui.CameraScreen
 import dev.unicam.ui.PermissionScreen
 import dev.unicam.ui.Viewer
@@ -185,9 +186,11 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     fun undoAlign() { val l = lens ?: return; _align.value?.let { solve(l, it.points.dropLast(1), "Removed the last point.") } }
 
+    /** Forgets everything about the current pose but its quarter turns. */
+    private fun freshGuess(l: Lens) = thermal.pose(_settings.value, l)?.let { thermal.guess(l, it.turn) }
+
     private fun solve(l: Lens, points: List<AlignPoint>, note: String) {
-        val turn = thermal.pose(_settings.value, l).turn
-        val pose = ThermalGeometry.solve(points, ThermalGeometry.guess(l.sensorOrientation, turn))
+        val pose = ThermalGeometry.solve(points, freshGuess(l) ?: return)
         _align.value = Align(points, pose.takeIf { points.isNotEmpty() }, note)
     }
 
@@ -195,7 +198,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         val a = _align.value ?: return
         measuring?.cancel()
         val l = lens
-        if (keep && a.pose != null && l != null) update { it.copy(thermalPoses = it.thermalPoses + (l.key to a.pose)) }
+        if (keep && a.pose != null && l != null) update { thermal.savePose(it, l, a.pose) }
         _align.value = null
         thermal.aligning = false
         camera.focusAt(null)
@@ -239,11 +242,11 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                     _auto.value = if (taken < FIRST_SOLVE) "Lining up: view $taken of about $FIRST_SOLVE. Point somewhere else and pause."
                         else "Lining up: checking $taken views. Keep looking around."
                     if (taken < FIRST_SOLVE || taken % 2 != 0) continue
-                    val guess = ThermalGeometry.guess(l.sensorOrientation, thermal.pose(_settings.value, l).turn)
+                    val guess = freshGuess(l) ?: return@launch stopAuto()
                     val r = withContext(Dispatchers.Default) { AutoAlign.solve(views.toList(), guess) }
                     Log.i("UniCam.Thermal", "align: $taken views, score %.3f, halves %.1f px apart, ${r.pose}".format(r.score, r.disagreement))
                     if (r.sure) {
-                        update { it.copy(thermalPoses = it.thermalPoses + (l.key to r.pose)) }
+                        update { thermal.savePose(it, l, r.pose) }
                         _auto.value = "Lined up from $taken views."
                         delay(4000)
                         _auto.value = null
@@ -264,14 +267,14 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 delay(250)
                 val s = _settings.value; val l = lens ?: continue
-                val pose = s.thermalPoses[l.key]?.takeIf { it.auto || it.byHand || it.points > 0 }
+                val pose = thermal.savedPose(s, l)?.takeIf { it.auto || it.byHand || it.points > 0 }
                 if (pose == null || s.thermalDistance > 0 || s.thermalMode == ThermalMode.THERMAL || autoJob?.isActive == true ||
-                    _adjust.value != null || _align.value != null) { thermal.forgetMatch(); continue }
+                    _adjust.value != null || _align.value != null) { thermal.distance.forgetMatch(); continue }
                 if (thermal.state.value.calibrating || !motion.still()) continue
                 val pair = withTimeoutOrNull(1000) { grabPair() } ?: continue
                 val view = withContext(Dispatchers.Default) { AutoAlign.View(pair) }
-                if (pair.field != null) thermal.onOffset(withContext(Dispatchers.Default) { AutoAlign.offset(view, pose) }.also { Log.i("UniCam.Thermal", "laser offset $it") })
-                else thermal.onMatch(withContext(Dispatchers.Default) { AutoAlign.depth(view, pose, thermal.focusDiopters) })
+                if (pair.field != null) thermal.distance.onOffset(withContext(Dispatchers.Default) { AutoAlign.offset(view, pose) }.also { Log.i("UniCam.Thermal", "laser offset $it") })
+                else thermal.distance.onMatch(withContext(Dispatchers.Default) { AutoAlign.depth(view, pose, pair.diopters) })
             }
         } finally { motion.stop(this) }
     }
@@ -301,12 +304,12 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     fun adjustBy(from: Pair<Float, Float>, to: Pair<Float, Float>, scale: Float, twist: Double) {
         val l = lens ?: return
         if (_adjust.value == null) return
-        thermal.nudged(from, to, scale, twist)?.let { p -> update { it.copy(thermalPoses = it.thermalPoses + (l.key to p)) } }
+        thermal.nudged(from, to, scale, twist)?.let { p -> update { thermal.savePose(it, l, p) } }
     }
 
     fun resetAdjust() {
         val l = lens ?: return
-        update { it.copy(thermalPoses = it.thermalPoses + (l.key to ThermalGeometry.guess(l.sensorOrientation, thermal.pose(it, l).turn))) }
+        freshGuess(l)?.let { p -> update { thermal.savePose(it, l, p) } }
     }
 
     fun endAdjust(keep: Boolean) {
@@ -318,7 +321,8 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     /** Turns the thermal picture a quarter turn, which also discards the alignment made for the old one. */
     fun turnThermal() {
         val l = lens ?: return
-        update { it.copy(thermalPoses = it.thermalPoses + (l.key to ThermalGeometry.guess(l.sensorOrientation, (thermal.pose(it, l).turn + 1) % 4))) }
+        val turn = thermal.pose(_settings.value, l)?.turn ?: return
+        thermal.guess(l, (turn + 1) % 4)?.let { p -> update { thermal.savePose(it, l, p) } }
     }
 
     // Runs at once, so it has to come after everything it uses has been set up.
@@ -329,7 +333,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                     tracking?.cancel()
                     if (on) tracking = viewModelScope.launch { trackDistance() }
                     // Also redoes alignments from before the laser was used, which would now be off.
-                    if (on && lens?.let { l -> _settings.value.thermalPoses[l.key].let { it == null || it.auto && !it.ranged && l.hasLaser } } == true) startAuto()
+                    if (on && lens?.let { l -> thermal.savedPose(_settings.value, l).let { it == null || it.auto && !it.ranged && l.hasLaser } } == true) startAuto()
                 }
         }
     }

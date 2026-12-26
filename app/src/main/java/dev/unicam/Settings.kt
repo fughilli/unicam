@@ -1,6 +1,9 @@
 package dev.unicam
 
 import android.content.Context
+import dev.unicam.thermal.Palette
+import dev.unicam.thermal.ThermalMode
+import dev.unicam.thermal.ThermalPose
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -85,7 +88,7 @@ data class Settings(
     val thermalCsv: Boolean = true,
     /** Metres; 0 follows the phone camera's focus. */
     val thermalDistance: Float = 0f,
-    /** How the module sits relative to each phone lens, by lens key. */
+    /** How each USB camera sits relative to each phone lens. Thermal makes the keys. */
     val thermalPoses: Map<String, ThermalPose> = emptyMap(),
 
     val grid: Boolean = true,

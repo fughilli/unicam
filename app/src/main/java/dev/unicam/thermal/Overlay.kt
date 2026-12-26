@@ -1,6 +1,7 @@
-package dev.unicam
+package dev.unicam.thermal
 
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /** Distances over the picture from the phone's laser rangefinder: an 8×8 grid, in 1/metres, rows and columns as in the sensor image. */
 class ZoneField(val diopters: FloatArray) {
@@ -22,6 +23,15 @@ class ZoneField(val diopters: FloatArray) {
         const val N = 8
         /** Tangent of half the grid's field of view, estimated from views where a knee and a hand filled known zones. */
         const val HALF = 0.38
+
+        /** Typical distance in the middle of the laser's square grid of [zones], in the same unit; null if too few saw anything. */
+        fun middle(zones: FloatArray): Float? {
+            val n = sqrt(zones.size.toDouble()).toInt()
+            if (n < 4 || n * n != zones.size) return null
+            val mid = n / 4 until n - n / 4
+            val good = mid.flatMap { y -> mid.map { zones[y * n + it] } }.filter { it in 50f..8000f }.sorted()
+            return if (good.size * 2 > mid.count() * mid.count()) good[good.size / 2] else null
+        }
 
         /** From millimetres. Null when too much of the grid saw nothing. */
         fun of(mm: FloatArray): ZoneField? {

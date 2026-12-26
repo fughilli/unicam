@@ -1,4 +1,4 @@
-package dev.unicam
+package dev.unicam.usb
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
@@ -13,9 +13,6 @@ import java.util.concurrent.TimeoutException
 
 /** The IX1 Go's wire format. Worked out by github.com/js-lm/ix1usb (MIT) and checked against a real IX1 Go. */
 object Ix1Protocol {
-    const val VENDOR = 0x3474
-    const val PRODUCT = 0x1200
-
     fun crc16(b: ByteArray, n: Int): Int {
         var crc = 0
         for (i in 0 until n) {
@@ -57,8 +54,28 @@ object Ix1Protocol {
     }
 }
 
-/** An open connection to the module. [readFrame] belongs to one thread; [calibrate] may be called from another. */
-class Ix1(usb: UsbManager, device: UsbDevice) : AutoCloseable {
+object Ix1Driver : UsbCameraDriver {
+    override val id = "ix1go"
+    override val name = "Raythink IX1 Go"
+    override val usbIds = listOf(UsbId(0x3474, 0x1200))
+    /** The lens was measured by lining up real scenes: about 41°×32°, clearly narrower than the published 56°×42°. */
+    val SENSOR = ThermalSensor(160, 120, 212.0)
+    override fun open(usb: UsbManager, device: UsbDevice): UsbCamera = Ix1(usb, device)
+}
+
+/** An open connection to the module. */
+class Ix1(usb: UsbManager, device: UsbDevice) : ThermalCamera {
+    override val sensor = Ix1Driver.SENSOR
+    override val range = -20f..550f
+    /** It never calibrates itself, and drifts by several degrees while it warms up, fastest at first. */
+    override val shutter = object : Shutter {
+        override val warmUpSec = listOf(1, 10, 30, 60, 120, 180)
+        override val steadySec = 120
+        /** Audible, and the picture freezes for ~0.7 s. */
+        override fun calibrate() = run(Ix1Protocol.command(0x02, 0x43, 0))
+    }
+    override fun celsius(raw: Int) = raw / 64.0 - 273.15
+
     private val conn: UsbDeviceConnection = usb.openDevice(device) ?: throw IOException("Android would not open the thermal camera")
     private val streamOff: UsbInterface
     private val streamOn: UsbInterface
@@ -75,8 +92,8 @@ class Ix1(usb: UsbManager, device: UsbDevice) : AutoCloseable {
             conn.setInterface(streamOff) // Ends any stream an earlier session left running.
             val size = ByteBuffer.wrap(read(0xa7, 4)).order(ByteOrder.LITTLE_ENDIAN)
             val w = size.short.toInt(); val h = size.short.toInt()
-            // Alignment and drawing are built around this sensor.
-            check(w == ThermalGeometry.W && h == ThermalGeometry.H) { "this model's $w×$h sensor is not supported" }
+            // The lens is only known for this sensor.
+            check(w == sensor.width && h == sensor.height) { "this model's $w×$h sensor is not supported" }
             assembler = Ix1Protocol.Assembler(w, h)
             check(conn.setInterface(streamOn)) { "the stream would not start" }
             val begin = conn.controlTransfer(0x40, 0xEE, INFRARED_ONLY, 1, null, 0, 1000)
@@ -100,8 +117,8 @@ class Ix1(usb: UsbManager, device: UsbDevice) : AutoCloseable {
         if (!r.queue(b)) throw IOException("The thermal camera was disconnected")
     }
 
-    /** Blocks for the next frame's raw temperatures. The very first can take a couple of seconds. */
-    fun readFrame(): ShortArray {
+    /** The very first can take a couple of seconds. */
+    override fun readFrame(): ShortArray {
         while (true) {
             val r = try { conn.requestWait(4000) } catch (_: TimeoutException) { throw IOException("The thermal camera stopped sending") }
                 ?: throw IOException("The thermal camera was disconnected")
@@ -134,9 +151,6 @@ class Ix1(usb: UsbManager, device: UsbDevice) : AutoCloseable {
         if (conn.controlTransfer(0xC1, 0x21, 0, 0, b, n, 1000) != n) throw IOException("The thermal camera did not answer")
         return b
     }
-
-    /** Closes the shutter for a moment and zeroes the sensor against it. Audible, and the picture freezes for ~0.7 s. */
-    fun calibrate() = run(Ix1Protocol.command(0x02, 0x43, 0))
 
     override fun close() {
         // Turning the stream off also cancels the requests still waiting.

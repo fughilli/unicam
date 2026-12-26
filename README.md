@@ -30,11 +30,15 @@ The phone's hostname is `pixel-10-pro-fold`; set `PHONE=` to override it.
 | `Tuning` | Turns settings into ISP controls on the capture request |
 | `Lens` | What each camera and physical lens supports |
 | `ClipRecorder` | Video and AAC encoders, MP4 file |
-| `Ix1` | USB driver for the thermal camera (3474:1200): commands, frames, shutter calibration |
-| `Thermal` | Thermal connection, measuring points, labels, where the overlay goes |
-| `ThermalMath` | Two-camera geometry and alignment solver, emissivity, hot-spot finding, palettes |
-| `AutoAlign` | Aligns the two cameras from ordinary scenes, and measures distance from the shift between them |
-| `Overlay` | Laser distance grid, and mapping between the camera and thermal pictures |
+| `usb/UsbCamera` | What a camera driver has to provide, and the list of drivers |
+| `usb/UsbCameraLink` | Finds a supported camera, asks for permission, runs and restarts the connection |
+| `usb/Ix1` | Driver for the Raythink IX1 Go: commands, frames, shutter |
+| `thermal/Thermal` | Turns a thermal camera's frames into the picture, measuring points, and where the overlay goes |
+| `thermal/ThermalHud` | Temperature labels and the colour scale |
+| `thermal/Distance` | How far the scene is, from the laser, the focus and the two pictures |
+| `thermal/ThermalMath` | Two-camera geometry and alignment solver, emissivity, hot-spot finding, palettes |
+| `thermal/AutoAlign` | Aligns the two cameras from ordinary scenes, and measures distance from the shift between them |
+| `thermal/Overlay` | Laser distance grid, and mapping between the camera and thermal pictures |
 | `Motion` | Tells when the phone is held still |
 | `Compositor` | OpenGL: camera + thermal + labels to screen, encoder and photos |
 | `Timeline` | Pauses, and keeping audio continuous through jitter, dropouts and mic changes |
@@ -42,14 +46,26 @@ The phone's hostname is `pixel-10-pro-fold`; set `PHONE=` to override it.
 Picture and sound are both stamped with the monotonic clock. A Bluetooth mic still arrives late by an amount Android
 does not report, which the per-mic sync setting corrects.
 
+## Adding a camera
+
+1. Write a `UsbCameraDriver` in `usb/` and add it to `UsbCameras.drivers`.
+2. Add its USB ids to `res/xml/usb_devices.xml`, so that Android offers the app when it is plugged in. A test checks that
+   the two lists match.
+
+A camera that measures temperature implements `ThermalCamera`: sensor size, focal length in pixels, what a reading means
+in °C, and its shutter if the app has to work it. Overlay, alignment, measuring and recording then adapt to it. Ordinary
+video cameras need a second kind of `UsbCamera`, which does not exist yet.
+
 ## Thermal camera
+
+This is about the IX1 Go, the only one supported so far.
 
 The module sits in the USB-C port, about 13 cm from the rear camera, so how far the two pictures are apart depends on
 distance. The app deals with that in two steps:
 
 1. **Alignment** finds where the module sits and points. It runs by itself when a lens has none: look around slowly, and
    edges seen by both cameras are matched over several views. It is saved only if two halves of the views agree. Dragging
-   the overlay by hand, or tapping hot objects, also works. Alignment is stored per phone lens.
+   the overlay by hand, or tapping hot objects, also works. Alignment is stored per USB camera and phone lens.
 2. **Distance** comes from the phone's laser rangefinder, an 8×8 grid that shifts each part of the picture by its own
    distance. If the laser sees too little, one distance is used, from matching the two pictures or from the focus.
 

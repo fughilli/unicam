@@ -1,5 +1,6 @@
 package dev.unicam
 
+import dev.unicam.thermal.Mat3
 import android.hardware.camera2.CameraCharacteristics as CC
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata as CM

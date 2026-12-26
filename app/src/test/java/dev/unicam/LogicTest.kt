@@ -1,5 +1,7 @@
 package dev.unicam
 
+import dev.unicam.thermal.*
+import dev.unicam.usb.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -93,7 +95,7 @@ class LogicTest {
 
     @Test fun alignmentRecoversAKnownPose() {
         for ((orientation, turn) in listOf(90 to 0, 90 to 2, 270 to 1)) {
-            val guess = ThermalGeometry.guess(orientation, turn)
+            val guess = ThermalGeometry.guess(orientation, turn, Ix1Driver.SENSOR)
             val truth = guess.copy(rx = 0.08, ry = -0.12, rz = 0.05, cx = guess.cx + 0.02, cy = guess.cy - 0.015, focal = 147.0)
             val solved = ThermalGeometry.solve(taps(truth, 8, 1.0, 5), guess)
             // Judge it on points it has not seen, including distances.
@@ -106,7 +108,7 @@ class LogicTest {
     }
 
     @Test fun oneTapAlreadyFixesTheAim() {
-        val guess = ThermalGeometry.guess(90, 0)
+        val guess = ThermalGeometry.guess(90, 0, Ix1Driver.SENSOR)
         val truth = guess.copy(rx = 0.1, ry = 0.1)
         val tap = taps(truth, 1, 0.0, 3)
         val (x, y) = ThermalGeometry.rayToThermal(ThermalGeometry.solve(tap, guess), tap[0].diopters).map(tap[0].rayX, tap[0].rayY)!!
@@ -116,7 +118,7 @@ class LogicTest {
 
     @Test fun moduleBelowTheCameraSeesNearThingsHigher() {
         // Upright portrait on a rear sensor: the phone's bottom is +x in the sensor image, so "higher" is towards -x.
-        val p = ThermalGeometry.guess(90, 0)
+        val p = ThermalGeometry.guess(90, 0, Ix1Driver.SENSOR)
         val near = ThermalGeometry.rayToThermal(p, 2.0).map(0.0, 0.0)!!
         val far = ThermalGeometry.rayToThermal(p, 0.0).map(0.0, 0.0)!!
         assertEquals(80.0, far.first, 1e-6)
@@ -125,14 +127,14 @@ class LogicTest {
 
     @Test fun thermalOnlyFitsWholePictureForEveryTurn() {
         for (turn in 0..3) {
-            val fit = ThermalGeometry.fit(16.0 / 9, turn, 1.0)
+            val fit = ThermalGeometry.fit(16.0 / 9, turn, 1.0, Ix1Driver.SENSOR)
             assertEquals(80.0, fit.map(0.5, 0.5)!!.first, 1e-6)
             for ((x, y) in listOf(0.0 to 0.0, 160.0 to 0.0, 0.0 to 120.0, 160.0 to 120.0)) {
                 val (u, v) = fit.inverse().map(x, y)!!
                 assertTrue("$turn $u $v", u in -1e-6..1.000001 && v in -1e-6..1.000001)
             }
         }
-        val quarter = ThermalGeometry.fit(16.0 / 9, 1, 1.0).inverse().map(0.0, 0.0)!!
+        val quarter = ThermalGeometry.fit(16.0 / 9, 1, 1.0, Ix1Driver.SENSOR).inverse().map(0.0, 0.0)!!
         // The thermal corner (0,0) lands where VideoMath says a quarter turn puts it.
         assertEquals(0f to 0f, VideoMath.turned(0f, 1f, 1))
         assertTrue(quarter.second > 0.99)
@@ -187,7 +189,7 @@ class LogicTest {
         val ok = send(size, 18800)!!
         assertEquals(19200, ok.size)
         assertTrue(ok.all { it.toInt() == 18800 })
-        assertEquals(20.6, Heat.celsius(18800), 0.01)
+        assertEquals(20.6, 18800 / 64.0 - 273.15, 0.01)
         assertNull("short", send(size - 100, 1))
         assertNull("long", send(size + 5108, 1))
         assertNotNull(send(size, 2))
@@ -195,7 +197,7 @@ class LogicTest {
 
     @Test fun movingTheOverlayByHandFollowsTheFingers() {
         for (turn in 0..3) for (diopters in listOf(0.3, 2.0)) {
-            val p = ThermalGeometry.guess(90, turn)
+            val p = ThermalGeometry.guess(90, turn, Ix1Driver.SENSOR)
             val from = 0.1 to -0.05; val to = 0.16 to 0.02
             val q = ThermalGeometry.nudge(p, diopters, from, to, 1.2, 0.1)
             val old = ThermalGeometry.rayToThermal(p, diopters); val new = ThermalGeometry.rayToThermal(q, diopters)
@@ -211,7 +213,7 @@ class LogicTest {
     }
 
     @Test fun moveUpCloseLeavesFarMatchAlone() {
-        val p = ThermalGeometry.guess(90, 0)
+        val p = ThermalGeometry.guess(90, 0, Ix1Driver.SENSOR)
         val q = ThermalGeometry.nudge(p, 2.0, 0.0 to 0.0, 0.05 to 0.03, 1.0, 0.0)
         val a = ThermalGeometry.rayToThermal(p, 0.0).map(0.2, 0.1)!!; val b = ThermalGeometry.rayToThermal(q, 0.0).map(0.2, 0.1)!!
         assertEquals(a.first, b.first, 1e-6); assertEquals(a.second, b.second, 1e-6)
@@ -221,9 +223,9 @@ class LogicTest {
         val z = FloatArray(64) { 9999f }
         for (y in 2..5) for (x in 2..5) z[y * 8 + x] = 1200f
         z[2 * 8 + 2] = 0f
-        assertEquals(1200f, ThermalGeometry.middleDistance(z)!!, 0f)
-        assertEquals(null, ThermalGeometry.middleDistance(FloatArray(64)))
-        assertEquals(null, ThermalGeometry.middleDistance(FloatArray(0)))
+        assertEquals(1200f, ZoneField.middle(z)!!, 0f)
+        assertEquals(null, ZoneField.middle(FloatArray(64)))
+        assertEquals(null, ZoneField.middle(FloatArray(0)))
     }
 
     @Test fun laserGridDropsStrayZonesButKeepsObjects() {
@@ -238,7 +240,7 @@ class LogicTest {
 
     @Test fun overlayMapsThereAndBackAcrossDistances() {
         val rays = Mat3.of(0.69, 0.0, 0.5, 0.0, 0.69 * 16 / 9, 0.5, 0.0, 0.0, 1.0).inverse()
-        val pose = ThermalGeometry.guess(90, 0).copy(rx = 0.01, ry = -0.03, rz = 0.02)
+        val pose = ThermalGeometry.guess(90, 0, Ix1Driver.SENSOR).copy(rx = 0.01, ry = -0.03, rz = 0.02)
         val far = ThermalGeometry.rayToThermal(pose, 0.0) * rays
         for (field in listOf(null, ZoneField(FloatArray(64) { 0.5f + 0.1f * (it / 8) + 0.03f * (it % 8) }))) {
             val o = Overlay(far, ThermalGeometry.shift(pose), rays, field, if (field == null) 0.8 else 0.1)
@@ -251,5 +253,28 @@ class LogicTest {
         val (a, b) = Overlay(far, ThermalGeometry.shift(pose), rays, null, 0.8).map(0.4, 0.6)!!
         val (c, d) = (ThermalGeometry.rayToThermal(pose, 0.8) * rays).map(0.4, 0.6)!!
         assertEquals(c, a, 1e-6); assertEquals(d, b, 1e-6)
+    }
+
+    @Test fun everyDriverIsAnnouncedToAndroid() {
+        val xml = java.io.File("src/main/res/xml/usb_devices.xml").readText()
+        val listed = Regex("""vendor-id="(\d+)" product-id="(\d+)"""").findAll(xml).map { UsbId(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }.toSet()
+        assertEquals(UsbCameras.drivers.flatMap { it.usbIds }.toSet(), listed)
+        assertEquals("ids are unique", UsbCameras.drivers.size, UsbCameras.drivers.map { it.id }.toSet().size)
+    }
+
+    @Test fun poseSurvivesSaving() {
+        val p = ThermalGeometry.guess(90, 1, ThermalSensor(256, 192, 340.0)).copy(rx = 0.1, auto = true)
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertEquals(p, json.decodeFromString(ThermalPose.serializer(), json.encodeToString(ThermalPose.serializer(), p)))
+        assertEquals(340.0, p.focal, 0.0)
+    }
+
+    @Test fun geometryFollowsTheSensor() {
+        val sensor = ThermalSensor(256, 192, 340.0)
+        val p = ThermalGeometry.guess(90, 0, sensor)
+        assertEquals(128.0 to 96.0, ThermalGeometry.rayToThermal(p, 0.0).map(0.0, 0.0))
+        val fit = ThermalGeometry.fit(16.0 / 9, 0, 1.0, sensor)
+        val (u, v) = fit.inverse().map(256.0, 192.0)!!
+        assertTrue(u <= 1.000001 && v <= 1.000001 && maxOf(u, v) > 0.999)
     }
 }

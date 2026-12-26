@@ -14,6 +14,9 @@ import android.os.HandlerThread
 import android.util.Log
 import android.util.Size
 import android.view.Surface
+import dev.unicam.thermal.Palette
+import dev.unicam.thermal.Thermal
+import dev.unicam.thermal.ZoneField
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
@@ -46,7 +49,7 @@ class Compositor(private val frame: Size, private val thermal: Thermal, private 
     /** Clockwise turn from the sensor image to upright on this screen. */
     @Volatile var previewRotation = 90
 
-    private var thermalVersion = -1
+    private var shown: Thermal.Picture? = null
     private var hudVersion = -1
     private var hudRotation = 90
     private var paletteShown: Palette? = null
@@ -159,13 +162,13 @@ class Compositor(private val frame: Size, private val thermal: Thermal, private 
     }
 
     private fun upload() {
-        val v = thermal.version
-        val shades = thermal.shades
-        if (v != thermalVersion && shades != null) {
-            thermalVersion = v
+        val pic = thermal.picture
+        if (pic !== shown && pic != null) {
+            shown = pic
             glActiveTexture(GL_TEXTURE1)
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ThermalGeometry.W, ThermalGeometry.H, 0, GL_RED, GL_UNSIGNED_BYTE,
-                ByteBuffer.allocateDirect(shades.size).put(shades).also { it.flip() })
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, pic.w, pic.h, 0, GL_RED, GL_UNSIGNED_BYTE,
+                ByteBuffer.allocateDirect(pic.shades.size).put(pic.shades).also { it.flip() })
+            glUniform2f(at("heatSize"), pic.w.toFloat(), pic.h.toFloat())
         }
         val p = thermal.palette
         if (p != paletteShown) {
@@ -176,8 +179,8 @@ class Compositor(private val frame: Size, private val thermal: Thermal, private 
             glActiveTexture(GL_TEXTURE2)
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, b)
         }
-        if (thermal.hudVersion != hudVersion) thermal.withHud { bitmap, rotation ->
-            hudVersion = thermal.hudVersion
+        if (thermal.hud.version != hudVersion) thermal.hud.with { bitmap, rotation ->
+            hudVersion = thermal.hud.version
             hudRotation = rotation
             glActiveTexture(GL_TEXTURE3)
             GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
@@ -324,7 +327,7 @@ uniform vec4 grid; // picture to grid: x scale and start, y scale and start
 uniform vec4 inset;
 out vec4 color;
 
-const vec2 SIZE = vec2(160.0, 120.0);
+uniform vec2 heatSize;
 
 // Smooth (cubic B-spline) enlargement from four filtered reads, so single pixels do not show as blocks.
 float smoothHeat(vec2 p) {
@@ -335,12 +338,12 @@ float smoothHeat(vec2 p) {
     vec2 w3 = f * f * f / 6.0;
     vec2 w2 = 1.0 - w0 - w1 - w3;
     vec2 g0 = w0 + w1, g1 = w2 + w3;
-    vec2 a = (i - 1.0 + w1 / g0) / SIZE, b = (i + 1.0 + w3 / g1) / SIZE;
+    vec2 a = (i - 1.0 + w1 / g0) / heatSize, b = (i + 1.0 + w3 / g1) / heatSize;
     return g0.y * (g0.x * texture(heat, a).r + g1.x * texture(heat, vec2(b.x, a.y)).r)
          + g1.y * (g0.x * texture(heat, vec2(a.x, b.y)).r + g1.x * texture(heat, b).r);
 }
 vec3 paint(vec2 p) { return texture(palette, vec2((smoothHeat(p) * 255.0 + 0.5) / 256.0, 0.5)).rgb; }
-bool inside(vec2 p) { return all(greaterThanEqual(p, vec2(0.0))) && all(lessThanEqual(p, SIZE)); }
+bool inside(vec2 p) { return all(greaterThanEqual(p, vec2(0.0))) && all(lessThanEqual(p, heatSize)); }
 float luma(vec2 o) { return dot(texture(camera, uv + o * texel).rgb, vec3(0.299, 0.587, 0.114)); }
 
 void main() {

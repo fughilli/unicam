@@ -10,16 +10,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.unicam.usb.UsbCameras
 import dev.unicam.Align
 import dev.unicam.CameraState
 import dev.unicam.CameraViewModel
-import dev.unicam.Link
-import dev.unicam.Palette
+import dev.unicam.thermal.Link
+import dev.unicam.thermal.Palette
 import dev.unicam.RecState
 import dev.unicam.Settings
-import dev.unicam.Thermal
-import dev.unicam.ThermalGeometry
-import dev.unicam.ThermalMode
+import dev.unicam.thermal.Thermal
+import dev.unicam.thermal.ThermalMode
 import kotlin.math.roundToInt
 
 @Composable
@@ -31,11 +31,11 @@ fun ThermalPanel(vm: CameraViewModel, s: Settings, cam: CameraState) {
 
     t.message?.let { Note(it, warning = true) }
     if (t.link == Link.NONE) {
-        Note("Plug the IX1 Go into the phone's USB-C port.")
+        Note("Plug a thermal camera into the phone's USB-C port. Supported: ${UsbCameras.drivers.joinToString { it.name }}.")
         Chip("Connect", false) { vm.thermal.retry() }
         return
     }
-    if (t.link == Link.STARTING) return Note("Starting the thermal camera…")
+    if (t.link == Link.STARTING) return Note("Starting the ${t.camera}…")
 
     // A recording that began without the thermal picture cannot gain it part way.
     Choice("Picture", ThermalMode.entries.map { it.label to it }, s.thermalMode, idle || cam.combined) { v -> vm.update { it.copy(thermalMode = v) } }
@@ -53,7 +53,7 @@ fun ThermalPanel(vm: CameraViewModel, s: Settings, cam: CameraState) {
         if (auto) Note("Lined up for ${t.distance?.let { "%.1f m".format(it) } ?: "far away"}, ${t.source}. Things nearer or farther than that appear shifted.")
         else Dial("Distance", s.thermalDistance, 0.2f..20f, "%.2f m".format(s.thermalDistance), log = true) { v -> vm.update { it.copy(thermalDistance = v) } }
         val pose = vm.thermal.pose(s, lens)
-        Note(if (pose.byHand) "Lined up by hand." else if (pose.auto) "Lined up automatically." else if (pose.points == 0) "Not aligned for this lens yet, so the overlay is only roughly in place."
+        if (pose != null) Note(if (pose.byHand) "Lined up by hand." else if (pose.auto) "Lined up automatically." else if (pose.points == 0) "Not aligned for this lens yet, so the overlay is only roughly in place."
             else "Aligned from ${pose.points} points, typically %.1f pixels off.".format(pose.errorPx), warning = pose.points == 0 && !pose.byHand && !pose.auto)
         Row(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
             Chip("Line up automatically", true, idle) { vm.startAuto() }
@@ -71,10 +71,10 @@ fun ThermalPanel(vm: CameraViewModel, s: Settings, cam: CameraState) {
         vm.update { it.copy(thermalLock = v, thermalLow = now?.first ?: it.thermalLow, thermalHigh = now?.second ?: it.thermalHigh) }
     }
     if (s.thermalLock) {
-        Dial("Coldest colour", s.thermalLow, -20f..150f, Thermal.degrees(s.thermalLow, s.fahrenheit)) { v ->
+        Dial("Coldest colour", s.thermalLow, t.range.start..minOf(150f, t.range.endInclusive - 1), Thermal.degrees(s.thermalLow, s.fahrenheit)) { v ->
             vm.update { it.copy(thermalLow = v, thermalHigh = maxOf(it.thermalHigh, v + 1)) }
         }
-        Dial("Hottest colour", s.thermalHigh, -19f..550f, Thermal.degrees(s.thermalHigh, s.fahrenheit)) { v ->
+        Dial("Hottest colour", s.thermalHigh, t.range.start + 1..t.range.endInclusive, Thermal.degrees(s.thermalHigh, s.fahrenheit)) { v ->
             vm.update { it.copy(thermalHigh = v, thermalLow = minOf(it.thermalLow, v - 1)) }
         }
     }
@@ -89,9 +89,11 @@ fun ThermalPanel(vm: CameraViewModel, s: Settings, cam: CameraState) {
     }
     Note("Bare shiny metal mostly mirrors its surroundings. Stick on some tape or matte paint and measure that instead.")
 
-    Toggle("Calibrate automatically", s.thermalAutoCalibrate) { v -> vm.update { it.copy(thermalAutoCalibrate = v) } }
-    Note("The camera's shutter clicks and the picture pauses for a moment. Without it, readings drift by several degrees while the camera warms up.")
-    Chip(if (t.calibrating) "Calibrating…" else "Calibrate now", false, !t.calibrating) { vm.thermal.calibrate() }
+    if (t.hasShutter) {
+        Toggle("Calibrate automatically", s.thermalAutoCalibrate) { v -> vm.update { it.copy(thermalAutoCalibrate = v) } }
+        Note("The camera's shutter clicks and the picture pauses for a moment. Without it, readings drift by several degrees while the camera warms up.")
+        Chip(if (t.calibrating) "Calibrating…" else "Calibrate now", false, !t.calibrating) { vm.thermal.calibrate() }
+    }
     Toggle("Save temperatures with photos (CSV)", s.thermalCsv) { v -> vm.update { it.copy(thermalCsv = v) } }
 }
 
@@ -99,11 +101,11 @@ fun ThermalPanel(vm: CameraViewModel, s: Settings, cam: CameraState) {
 @Composable
 fun AdjustCard(vm: CameraViewModel, s: Settings) {
     val t by vm.thermal.state.collectAsStateWithLifecycle()
-    val pose = vm.thermal.pose(s, vm.lensFor(s) ?: return)
+    val pose = vm.thermal.pose(s, vm.lensFor(s) ?: return) ?: return
     Column(Modifier.fillMaxWidth()) {
         Note("Drag the heat into place, pinch to resize it, twist to turn it. Tap to focus.")
         Note("Start with something 2 m or more away. Then line up something closer than 1 m: that move only corrects close-ups.")
-        Note("Now lined up for ${t.distance?.let { "%.1f m".format(it) } ?: "far away"} · size %.0f%%".format(100 * ThermalGeometry.FOCAL / pose.focal))
+        Note("Now lined up for ${t.distance?.let { "%.1f m".format(it) } ?: "far away"} · size %.0f%%".format(100 * pose.sensor.focal / pose.focal))
         Row(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
             Chip("Done", true) { vm.endAdjust(true) }
             Chip("Reset", false) { vm.resetAdjust() }

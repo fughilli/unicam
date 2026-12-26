@@ -1,15 +1,16 @@
-package dev.unicam
+package dev.unicam.thermal
 
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** The same moment seen by both cameras. [luma] is the camera picture in sensor orientation, [rays] maps its 0..1 to view directions. */
-class ViewPair(val luma: FloatArray, val w: Int, val h: Int, val celsius: FloatArray, val diopters: Double, val rays: Mat3,
+class ViewPair(val luma: FloatArray, val w: Int, val h: Int, val heat: ThermalImage, val diopters: Double, val rays: Mat3,
     /** The laser rangefinder's zones in millimetres, if it gave [diopters]; the focus distance is much rougher. */
     val zones: FloatArray? = null, val field: ZoneField? = null)
 
@@ -19,7 +20,7 @@ class ViewPair(val luma: FloatArray, val w: Int, val h: Int, val celsius: FloatA
  */
 object AutoAlign {
     /** [disagreement]: how far apart, in thermal pixels, two solutions from separate halves of the views are. */
-    class Result(val pose: ThermalPose, val score: Double, val disagreement: Double) { val sure get() = disagreement < 4 && score > 0.2 }
+    class Result(val pose: ThermalPose, val score: Double, val disagreement: Double) { val sure get() = disagreement < 4 * pose.sensor.scale && score > 0.2 }
 
     /**
      * Edge strength and direction per pixel, as strength × (cos 2a, sin 2a). The doubled angle makes light-to-dark
@@ -57,10 +58,11 @@ object AutoAlign {
         val rays = p.rays
         val spread = if (ranged) 0.1 + 0.15 * diopters else 0.25 + 0.25 * diopters
         val toUv = p.rays.inverse()
-        private val heat = edges(p.celsius, ThermalGeometry.W, ThermalGeometry.H, 1.0, 0.08f)
+        private val fine = p.heat.w / 160.0
+        private val heat = edges(p.heat.celsius, p.heat.w, p.heat.h, fine, 0.08f)
         private val light = edges(p.luma, p.w, p.h, 1.5 * p.w / 320, 2f)
         private val scale = p.w / 320.0
-        val levels = BLUR.map { b -> heat.blurred(b) to light.blurred(b * 1.5 * scale) }
+        val levels = BLUR.map { b -> heat.blurred(b * fine) to light.blurred(b * 1.5 * scale) }
         /** How much there is to go by. */
         val detail = heat.c.indices.sumOf { hypot(heat.c[it], heat.s[it]).toDouble() } / heat.c.size
     }
@@ -78,8 +80,9 @@ object AutoAlign {
     private fun DoubleArray.score() =
         if (this[3] < this[4] * 0.3 || this[1] <= 0 || this[2] <= 0) 0.0 else this[0] / sqrt(this[1] * this[2]) * sqrt(this[3] / this[4])
 
-    private fun measure(v: View, level: Int, pose: ThermalPose, diopters: Double, step: Int, tile: Int?, sums: DoubleArray) {
+    private fun measure(v: View, level: Int, pose: ThermalPose, diopters: Double, coarse: Int, tile: Int?, sums: DoubleArray) {
         val (t, l) = v.levels[level]
+        val step = (coarse * t.w / 160.0).roundToInt().coerceAtLeast(1)
         val m = (v.toUv * ThermalGeometry.rayToThermal(pose, diopters).inverse()).m
         val z = 2 * (pose.rz + pose.turn * PI / 2)
         val cz = cos(z).toFloat(); val sz = sin(z).toFloat()
@@ -121,7 +124,7 @@ object AutoAlign {
         val field = v.field ?: return tileDepths(v, level, pose, step, v.diopters)
         // The laser has a distance for each tile; what is left to find is how far it is off.
         val o = Overlay(ThermalGeometry.rayToThermal(pose, 0.0) * v.rays, ThermalGeometry.shift(pose), v.rays, field, 0.0)
-        val near = DoubleArray(TILES) { k -> o.unmap((k % ACROSS + 0.5) * 160 / ACROSS, (k / ACROSS + 0.5) * 120 / DOWN)?.let { o.depth(it.first, it.second) } ?: v.diopters }
+        val near = DoubleArray(TILES) { k -> o.unmap((k % ACROSS + 0.5) * pose.sensor.width / ACROSS, (k / ACROSS + 0.5) * pose.sensor.height / DOWN)?.let { o.depth(it.first, it.second) } ?: v.diopters }
         val best = (-4..4).maxBy { i -> agreement(v, level, pose, DoubleArray(TILES) { (near[it] + i * 0.05).coerceAtLeast(0.0) }, step) - (i / 2.0) * (i / 2.0) * DEPTH_PRIOR }
         return DoubleArray(TILES) { (near[it] + best * 0.05).coerceAtLeast(0.0) }
     }
@@ -251,7 +254,7 @@ object AutoAlign {
     /** How far apart two poses put things, in thermal pixels: the worst of the middle and corners at a usual distance. */
     fun gap(a: ThermalPose, b: ThermalPose, diopters: Double = 0.5, other: Double = diopters): Double {
         val back = ThermalGeometry.rayToThermal(a, diopters).inverse(); val to = ThermalGeometry.rayToThermal(b, other)
-        return listOf(80.0 to 60.0, 30.0 to 20.0, 130.0 to 20.0, 30.0 to 100.0, 130.0 to 100.0).maxOf { (x, y) ->
+        return listOf(80.0 to 60.0, 30.0 to 20.0, 130.0 to 20.0, 30.0 to 100.0, 130.0 to 100.0).map { (x, y) -> x * a.sensor.width / 160 to y * a.sensor.height / 120 }.maxOf { (x, y) ->
             back.map(x, y)?.let { to.map(it.first, it.second) }?.let { hypot(it.first - x, it.second - y) } ?: 1e3
         }
     }
@@ -286,7 +289,7 @@ object AutoAlign {
         return out
     }
 
-    /** Blur of the edge maps in thermal pixels, from finding the rough place to settling the exact one. */
+    /** Blur of the edge maps in pixels of a 160 pixel wide sensor, from finding the rough place to settling the exact one. */
     private val BLUR = listOf(4.0, 2.0, 1.0)
     private const val REACH = 0.26
     private const val ACROSS = 4

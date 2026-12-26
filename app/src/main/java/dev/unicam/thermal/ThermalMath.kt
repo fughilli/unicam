@@ -1,5 +1,6 @@
-package dev.unicam
+package dev.unicam.thermal
 
+import dev.unicam.usb.ThermalSensor
 import kotlinx.serialization.Serializable
 import kotlin.math.PI
 import kotlin.math.abs
@@ -45,11 +46,13 @@ class Mat3(val m: DoubleArray) {
  */
 @Serializable
 data class ThermalPose(
+    /** The thermal camera this is for. */
+    val sensor: ThermalSensor,
     val turn: Int = 0,
     val rx: Double = 0.0, val ry: Double = 0.0, val rz: Double = 0.0, // radians
     val cx: Double = 0.0, val cy: Double = 0.0, val cz: Double = 0.0, // metres
     /** Thermal focal length in thermal pixels. */
-    val focal: Double = ThermalGeometry.FOCAL,
+    val focal: Double = sensor.focal,
     /** How many tapped points this was solved from; 0 is only a guess from the phone's shape. */
     val points: Int = 0,
     val errorPx: Double = 0.0,
@@ -63,20 +66,16 @@ data class ThermalPose(
 data class AlignPoint(val rayX: Double, val rayY: Double, val thermalX: Double, val thermalY: Double, val diopters: Double)
 
 object ThermalGeometry {
-    const val W = 160
-    const val H = 120
-    /**
-     * Measured by lining up real scenes: about 41°×32°, clearly narrower than the published 56°×42°.
-     */
-    const val FOCAL = 212.0
     /** USB port to rear camera on a Pixel 10 Pro Fold, roughly. */
     private const val PORT_DISTANCE = 0.13
 
     /** The module hangs below the camera, and "below" on the phone is a direction in the sensor image. */
-    fun guess(sensorOrientation: Int, turn: Int): ThermalPose {
+    fun guess(sensorOrientation: Int, turn: Int, sensor: ThermalSensor): ThermalPose {
         val a = sensorOrientation * PI / 180
-        return ThermalPose(turn = turn, cx = PORT_DISTANCE * sin(a), cy = PORT_DISTANCE * cos(a))
+        return ThermalPose(sensor, turn = turn, cx = PORT_DISTANCE * sin(a), cy = PORT_DISTANCE * cos(a))
     }
+
+    private fun lens(p: ThermalPose) = Mat3.of(p.focal, 0.0, p.sensor.width / 2.0, 0.0, p.focal, p.sensor.height / 2.0, 0.0, 0.0, 1.0)
 
     private fun rotation(p: ThermalPose): Mat3 {
         val (cx, sx) = cos(p.rx) to sin(p.rx); val (cy, sy) = cos(p.ry) to sin(p.ry)
@@ -90,7 +89,7 @@ object ThermalGeometry {
      * the match depends on distance: only one depth lines up exactly at a time.
      */
     fun rayToThermal(p: ThermalPose, diopters: Double): Mat3 =
-        Mat3.of(p.focal, 0.0, W / 2.0, 0.0, p.focal, H / 2.0, 0.0, 0.0, 1.0) * rotation(p) *
+        lens(p) * rotation(p) *
             Mat3.of(1.0, 0.0, -p.cx * diopters, 0.0, 1.0, -p.cy * diopters, 0.0, 0.0, 1.0 - p.cz * diopters)
 
     /**
@@ -104,7 +103,7 @@ object ThermalGeometry {
         fun moved(q: ThermalPose, a: Double, b: Double) =
             if (near) q.copy(cx = q.cx + a, cy = q.cy + b) else q.copy(rx = q.rx + a, ry = q.ry + b)
         fun miss(q: ThermalPose) = rayToThermal(q, diopters).map(to.first, to.second)?.let { it.first - goal.first to it.second - goal.second }
-        var q = p.copy(focal = (p.focal / scale).coerceIn(FOCAL / 2, FOCAL * 2), rz = p.rz - twist, points = 0, errorPx = 0.0, byHand = true, auto = false)
+        var q = p.copy(focal = (p.focal / scale).coerceIn(p.sensor.focal / 2, p.sensor.focal * 2), rz = p.rz - twist, points = 0, errorPx = 0.0, byHand = true, auto = false)
         repeat(6) {
             val step = 1e-5
             val m = miss(q) ?: return p
@@ -119,33 +118,25 @@ object ThermalGeometry {
         return q
     }
 
-    /** Typical distance in the middle of the laser's square grid of [zones], in the same unit; null if too few saw anything. */
-    fun middleDistance(zones: FloatArray): Float? {
-        val n = sqrt(zones.size.toDouble()).toInt()
-        if (n < 4 || n * n != zones.size) return null
-        val mid = n / 4 until n - n / 4
-        val good = mid.flatMap { y -> mid.map { zones[y * n + it] } }.filter { it in 50f..8000f }.sorted()
-        return if (good.size * 2 > mid.count() * mid.count()) good[good.size / 2] else null
-    }
-
     /** Closer than 1/NEAR metres, a move by hand sets the lens spacing. */
     const val NEAR = 1.0
 
     /** [rayToThermal] split into its part for far things and the shift per 1/metre. */
     fun shift(p: ThermalPose): DoubleArray {
-        val m = (Mat3.of(p.focal, 0.0, W / 2.0, 0.0, p.focal, H / 2.0, 0.0, 0.0, 1.0) * rotation(p)).m
+        val m = (lens(p) * rotation(p)).m
         return DoubleArray(3) { m[it * 3] * p.cx + m[it * 3 + 1] * p.cy + m[it * 3 + 2] * p.cz }
     }
 
     /** Fills the frame with the thermal picture alone. [aspect] is the frame's width / height in sensor orientation. */
-    fun fit(aspect: Double, turn: Int, zoom: Double): Mat3 {
+    fun fit(aspect: Double, turn: Int, zoom: Double, sensor: ThermalSensor): Mat3 {
+        val w = sensor.width; val h = sensor.height
         val odd = turn % 2 != 0
-        val s = maxOf((if (odd) H else W) / aspect, (if (odd) W else H).toDouble()) / zoom.coerceAtLeast(1.0)
+        val s = maxOf((if (odd) h else w) / aspect, (if (odd) w else h).toDouble()) / zoom.coerceAtLeast(1.0)
         val frame = Mat3.of(aspect * s, 0.0, -aspect * s / 2, 0.0, s, -s / 2, 0.0, 0.0, 1.0)
         val a = (turn % 4) * 90
         val c = when (a) { 0 -> 1.0; 180 -> -1.0; else -> 0.0 }
         val n = when (a) { 90 -> 1.0; 270 -> -1.0; else -> 0.0 }
-        return Mat3.of(c, -n, W / 2.0, n, c, H / 2.0, 0.0, 0.0, 1.0) * frame
+        return Mat3.of(c, -n, w / 2.0, n, c, h / 2.0, 0.0, 0.0, 1.0) * frame
     }
 
     /**
@@ -161,7 +152,7 @@ object ThermalGeometry {
             val at = rayToThermal(p, a.diopters).map(a.rayX, a.rayY) ?: (1e3 to 1e3)
             listOf(at.first - a.thermalX, at.second - a.thermalY)
         }
-        fun residuals(q: DoubleArray) = (misses(pose(q)).map { it / TAP_PX } + q.indices.map { q[it] / spread[it] }).toDoubleArray()
+        fun residuals(q: DoubleArray) = (misses(pose(q)).map { it / (TAP_PX * guess.sensor.scale) } + q.indices.map { q[it] / spread[it] }).toDoubleArray()
 
         var q = DoubleArray(7)
         var r = residuals(q)
@@ -197,7 +188,7 @@ object ThermalGeometry {
         return DoubleArray(n) { a[it][n] / a[it][it] }
     }
 
-    /** Expected error of a tap plus the thermal blob's centre, in thermal pixels. */
+    /** Expected error of a tap plus the thermal blob's centre, in pixels of a 160 pixel wide sensor. */
     private const val TAP_PX = 1.5
 }
 
@@ -267,10 +258,8 @@ object Heat {
         return if (x > 0) x.pow(0.25) - ZERO else Double.NaN
     }
 
-    fun celsius(raw: Int) = raw / 64.0 - ZERO
-
-    /** Corrected temperature for every value the camera can send. */
-    fun table(emissivity: Float, reflected: Float) = FloatArray(65536) {
+    /** Corrected temperature for every value the camera can send, given what they mean uncorrected. */
+    fun table(emissivity: Float, reflected: Float, celsius: (Int) -> Double) = FloatArray(65536) {
         correct(celsius(it), emissivity.toDouble(), reflected.toDouble()).let { t -> if (t.isNaN()) -ZERO.toFloat() else t.toFloat() }
     }
 }
