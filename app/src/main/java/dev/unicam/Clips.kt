@@ -15,6 +15,9 @@ import java.time.format.DateTimeFormatter
 
 data class Clip(val uri: Uri, val takenMs: Long, val bytes: Long, val photo: Boolean)
 
+/** A photo that has been taken but not saved. */
+fun interface Photo { fun write(out: OutputStream) }
+
 /** The clips and photos this app has saved, newest first. Reading an app's own files needs no permission. */
 class Clips(private val context: Context) {
     suspend fun list(): List<Clip> = withContext(Dispatchers.IO) {
@@ -37,11 +40,9 @@ class Clips(private val context: Context) {
     }
 
     /** Saves a photo and, when given, its temperatures as `Documents/UniCam/<same name>.csv`. */
-    suspend fun savePhoto(bitmap: Bitmap, csv: String?): Uri = withContext(Dispatchers.IO) {
+    suspend fun savePhoto(photo: Photo, csv: String?): Uri = withContext(Dispatchers.IO) {
         val name = "UniCam_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"))
-        val saved = write(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "$name.jpg", "image/jpeg", "DCIM/UniCam") {
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) { "Could not encode the photo" }
-        }
+        val saved = write(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "$name.jpg", "image/jpeg", "DCIM/UniCam", photo::write)
         if (csv != null) write(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), "$name.csv", "text/csv", "Documents/UniCam") { it.write(csv.toByteArray()) }
         saved
     }

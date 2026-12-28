@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata as CM
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.DynamicRangeProfiles
+import android.graphics.ImageFormat
 import android.media.MediaCodec
 import android.util.Range
 import android.util.Size
@@ -132,6 +133,16 @@ class Lens(val cameraId: String, val physicalId: String?, private val logical: C
         fpsRange(fps) != null && size in sizes &&
             streams!!.getOutputMinFrameDuration(MediaCodec::class.java, size) <= 1_000_000_000L / fps * 101 / 100
     }
+
+    /** Photos use the whole sensor, at the size the camera makes without special modes. */
+    val photoSize: Size? = streams?.getOutputSizes(ImageFormat.JPEG).orEmpty().let { all ->
+        all.filter { it.width * 3 == it.height * 4 }.ifEmpty { all.toList() }.maxByOrNull { it.width.toLong() * it.height }
+    }
+    /** Lets the frame rate sag, so that photos in dim light can be exposed for longer. */
+    val photoFps: Range<Int>? = fpsRanges.filter { it.upper == 30 }.minByOrNull { it.lower }
+
+    /** Size of the picture the viewfinder frames. */
+    fun frame(s: Settings, combined: Boolean): Size = photoSize?.takeIf { s.photoMode && !combined } ?: Size(s.width, s.height)
 
     val label: String get() {
         val mm = equivalentMm?.let { "$it mm" } ?: cameraId

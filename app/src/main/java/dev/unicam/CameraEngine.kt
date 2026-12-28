@@ -2,11 +2,14 @@ package dev.unicam
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
@@ -15,6 +18,7 @@ import android.hardware.camera2.params.DynamicRangeProfiles
 import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
+import android.media.ImageReader
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
@@ -58,7 +62,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
     val state: StateFlow<CameraState> = _state
 
     private data class SessionKey(
-        val lens: String, val spec: VideoSpec, val stabilization: Stabilization, val surface: Surface, val combined: Boolean,
+        val photo: Boolean, val lens: String, val spec: VideoSpec, val stabilization: Stabilization, val surface: Surface, val combined: Boolean,
     )
 
     private var active = false
@@ -77,6 +81,9 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
     /** Bumped whenever a session is torn down, so late callbacks from an old one are ignored. */
     private var generation = 0
     private var recorder: ClipRecorder? = null
+    /** Takes the place of [recorder] in photo mode. */
+    private var stills: ImageReader? = null
+    private var waiting: ((Photo?) -> Unit)? = null
     private var focusRegion: MeteringRectangle? = null
     private var sensorTransform: ColorSpaceTransform? = null
     private var lastReadout = 0L
@@ -115,12 +122,30 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         if (!recording()) thermal.hudRotation = displayRotation(l)
     }
 
-    /** Saves the combined picture. Works during a recording too. */
-    fun takePhoto(deviceDegrees: Int, save: (android.graphics.Bitmap?) -> Unit) = post {
-        val l = lens; val c = compositor
-        if (l == null || c == null) save(null)
-        else c.takePhoto(VideoMath.recordingRotation(l.sensorOrientation, deviceDegrees, l.front), save)
+    /** Takes a photo in photo mode, or of the combined picture, which works during a recording too. */
+    fun takePhoto(deviceDegrees: Int, save: (Photo?) -> Unit) = post {
+        val l = lens ?: return@post save(null)
+        val rotation = VideoMath.recordingRotation(l.sensorOrientation, deviceDegrees, l.front)
+        compositor?.let { c ->
+            return@post c.takePhoto(rotation) { b -> save(b?.let { Photo { out -> check(b.compress(Bitmap.CompressFormat.JPEG, 95, out)) { "Could not encode the photo" } } }) }
+        }
+        val cs = session; val reader = stills
+        if (cs == null || reader == null || waiting != null) return@post save(null)
+        waiting = save
+        val gen = generation
+        attempt("Taking the photo") {
+            val b = device!!.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+            b.addTarget(surface!!); b.addTarget(reader.surface)
+            tune(l, b)
+            b.set(CaptureRequest.JPEG_ORIENTATION, rotation)
+            b.set(CaptureRequest.JPEG_QUALITY, 95)
+            cs.capture(b.build(), object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureFailed(cs: CameraCaptureSession, req: CaptureRequest, failure: CaptureFailure) { if (gen == generation) deliver(null) }
+            }, handler)
+        }.onFailure { deliver(null) }
     }
+
+    private fun deliver(photo: Photo?) { waiting?.invoke(photo); waiting = null }
 
     fun grabLuma(done: (FloatArray, Int, Int) -> Unit) = post { compositor?.grabLuma(done) }
 
@@ -155,8 +180,8 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         val l = lens ?: return@post
         focusRegion = point?.let { (x, y) ->
             val a = l.activeArray
-            val video = settings?.let { it.width.toFloat() / it.height } ?: (16f / 9)
-            // Video uses the full width of the sensor and a centred band of its height.
+            val video = settings?.let { l.frame(it, _state.value.combined) }?.let { it.width.toFloat() / it.height } ?: (16f / 9)
+            // The picture uses the full width of the sensor and a centred band of its height.
             val h = minOf(a.height().toFloat(), a.width() / video)
             val cx = x * a.width()
             val cy = (a.height() - h) / 2 + y * h
@@ -242,9 +267,9 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         if (_state.value.rec != RecState.IDLE) return // finished() comes back here
         val l = lens
         val combined = thermalOn
-        val s = settings?.let { if (combined) it.forThermal() else it }
+        val s = settings?.let { if (combined) it.forThermal() else if (it.photoMode) it.forPhoto() else it }
         if (!active || s == null || l == null) return
-        val preview = if (combined) combinedPreview(l, s) else l.previewSize(Size(s.width, s.height))
+        val preview = if (combined) combinedPreview(l, s) else l.previewSize(l.frame(s, false))
         // The UI makes a new view for the other kind of picture; the old one's surface is about to go away.
         if (combined != _state.value.combined) { closeSession(); surface = null; surfaceSize = null }
         val target = surface
@@ -254,7 +279,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
 
         if (device?.id != l.cameraId) return open(l.cameraId)
         val spec = VideoSpec(s.codec, s.width, s.height, s.fps, s.effectiveBitrateMbps() * 1_000_000, s.hdr)
-        val key = SessionKey(l.key, spec, s.stabilization, target, combined)
+        val key = SessionKey(s.photoMode && !combined && l.photoSize != null, l.key, spec, s.stabilization, target, combined)
         // A combined session survives a resize, so turning the phone does not interrupt it.
         if (surfaceSize != preview && !(combined && key == sessionKey)) return closeSession()
         if (key != sessionKey) createSession(key, l, s) else if (session != null) repeat(false)
@@ -293,17 +318,23 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         val gen = generation
         sessionKey = key
         attempt("Setting up ${s.width}x${s.height} at ${s.fps} fps") {
-            val r = ClipRecorder(context, key.spec).also { recorder = it }
+            val r = if (key.photo) null else ClipRecorder(context, key.spec).also { recorder = it }
+            val still = if (key.photo) ImageReader.newInstance(l.photoSize!!.width, l.photoSize.height, ImageFormat.JPEG, 2).also { stills = it } else null
+            still?.setOnImageAvailableListener({ reader ->
+                val bytes = reader.acquireNextImage()?.use { i -> i.planes[0].buffer.let { b -> ByteArray(b.remaining()).also(b::get) } }
+                deliver(bytes?.let { Photo { out -> out.write(it) } })
+            }, handler)
             val mixer = if (key.combined) Compositor(Size(s.width, s.height), thermal) { post { fail(it) } } else null
             compositor = mixer
             aim()
-            val outputs = (if (mixer != null) listOf(mixer.input to false) else listOf(key.surface to true, r.inputSurface to false)).map { (target, isPreview) ->
+            val outputs = (if (mixer != null) listOf(mixer.input to false) else listOf(key.surface to true, (still?.surface ?: r!!.inputSurface) to false)).map { (target, isPreview) ->
                 OutputConfiguration(target).apply {
                     l.physicalId?.let(::setPhysicalCameraId)
                     if (s.hdr) dynamicRangeProfile = DynamicRangeProfiles.HLG10
                     // Same clock as AudioRecord, which is what keeps sound and picture together.
-                    if (!isPreview) timestampBase = OutputConfiguration.TIMESTAMP_BASE_MONOTONIC
+                    if (!isPreview && still == null) timestampBase = OutputConfiguration.TIMESTAMP_BASE_MONOTONIC
                     val use = if (isPreview) CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_PREVIEW
+                        else if (still != null) CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_STILL_CAPTURE
                         else CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_VIDEO_RECORD
                     if (mixer == null && l.hasUseCase(use.toLong())) streamUseCase = use.toLong()
                 }
@@ -324,12 +355,12 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
                         if (gen != generation) return
                         if (key.combined && laserOk && l.has(LASER_ON)) { laserOk = false; sessionKey = null; return reconcile() }
                         // Keep sessionKey, so this combination is not retried until a setting changes.
-                        fail("This camera cannot combine ${s.width}x${s.height}, ${s.fps} fps" +
+                        fail(if (key.photo) "This camera cannot take photos with these settings." else "This camera cannot combine ${s.width}x${s.height}, ${s.fps} fps" +
                             (if (s.hdr) ", HDR" else "") + " and ${s.stabilization.label.lowercase()} stabilization. Change one of them.")
                     }
                 })
             config.sessionParameters = device!!.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).also { b ->
-                l.fpsRange(s.fps)?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+                (if (key.photo) l.photoFps else l.fpsRange(s.fps))?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                 Tuning(l, b).stabilization(s)
                 if (key.combined) laser(l, b)
             }.build()
@@ -345,10 +376,16 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
             b.addTarget(surface!!)
             if (toRecorder) b.addTarget(recorder!!.inputSurface)
         }
-        Tuning(l, b).apply(settings!!.let { if (mixer != null) it.forThermal() else it }, focusRegion, sensorTransform)
+        tune(l, b)
         if (mixer != null) laser(l, b)
         afTrigger?.let { b.set(CaptureRequest.CONTROL_AF_TRIGGER, it) }
         return b.build()
+    }
+
+    private fun tune(l: Lens, b: CaptureRequest.Builder) {
+        val s = settings!!
+        Tuning(l, b).apply(if (compositor != null) s.forThermal() else if (s.photoMode) s.forPhoto() else s, focusRegion, sensorTransform)
+        if (stills != null && s.exposure != Exposure.MANUAL) l.photoFps?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
     }
 
     /** Pixel's undocumented switch for the laser rangefinder's readings. Off for good if a session ever fails with it. */
@@ -414,6 +451,8 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         session = null
         compositor?.release()
         compositor = null
+        deliver(null)
+        stills?.close(); stills = null
         // A recorder that is still saving frees itself when done.
         if (_state.value.rec == RecState.IDLE) { recorder?.discard(); recorder = null }
         _state.update { it.copy(ready = false) }

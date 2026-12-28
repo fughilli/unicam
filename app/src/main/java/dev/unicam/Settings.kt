@@ -96,6 +96,8 @@ data class Settings(
     val timerSec: Int = 0,
     /** Only the record row and mic level show, to leave room for the picture. */
     val controlsHidden: Boolean = false,
+    /** The big button takes photos instead of recording. */
+    val photoMode: Boolean = false,
 ) {
     fun delayFor(key: String?) = micDelayMs[key ?: BUILT_IN] ?: 0
     fun autoBitrateMbps(): Int = VideoMath.autoBitrateMbps(width, height, fps, codec, hdr)
@@ -103,6 +105,9 @@ data class Settings(
 
     /** What the camera should use while pictures are combined: stabilization would shift one picture against the other. */
     fun forThermal() = copy(hdr = false, stabilization = Stabilization.OFF)
+
+    /** Photos are single 8-bit frames, for which moving the crop around makes no sense. */
+    fun forPhoto() = copy(hdr = false, fps = 30, stabilization = minOf(stabilization, Stabilization.OPTICAL))
 
     companion object { const val BUILT_IN = "default" }
 }

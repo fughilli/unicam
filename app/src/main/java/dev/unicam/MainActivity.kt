@@ -107,18 +107,38 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     /** Playback needs the mic released too: an open Bluetooth mic forces call-quality sound. */
     private fun applyActive() {
         val on = visible && !_viewing.value
-        if (on) { audio.start(); update { it } } else { cancelTimer(); endAlign(false); audio.stop() }
+        if (on) { listen(); update { it } } else { cancelTimer(); endAlign(false); audio.stop() }
         thermal.setActive(on)
         camera.setActive(on)
     }
 
-    fun toggleRecording() {
+    /** The mic is only open while there may be something to record. */
+    private fun listen() { if (_settings.value.photoMode) audio.stop() else audio.start() }
+
+    fun setPhotoMode(on: Boolean) {
+        if (camera.state.value.rec != RecState.IDLE) return
+        cancelTimer()
+        update { it.copy(photoMode = on) }
+        listen()
+    }
+
+    /** The big button, and the volume keys. */
+    fun shutter() {
+        if (!_settings.value.photoMode || camera.state.value.rec != RecState.IDLE) return toggleRecording()
+        if (timer?.isActive == true) cancelTimer() else timer = viewModelScope.launch { countDown(); takePhoto() }
+    }
+
+    private suspend fun countDown() {
+        for (n in _settings.value.timerSec downTo 1) { _countdown.value = n; delay(1000) }
+        _countdown.value = 0
+    }
+
+    private fun toggleRecording() {
         when (camera.state.value.rec) {
             RecState.RECORDING, RecState.PAUSED -> camera.stopRecording()
             RecState.SAVING -> Unit
             RecState.IDLE -> if (timer?.isActive == true) cancelTimer() else timer = viewModelScope.launch {
-                for (n in _settings.value.timerSec downTo 1) { _countdown.value = n; delay(1000) }
-                _countdown.value = 0
+                countDown()
                 camera.startRecording(deviceDegrees)
             }
         }
@@ -129,13 +149,17 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     private val _photo = MutableStateFlow<String?>(null)
     /** Outcome of the last photo, shown briefly. */
     val photoNote: StateFlow<String?> = _photo
+    private val _shots = MutableStateFlow(0)
+    /** Goes up with every photo, for the viewfinder to blink. */
+    val shots: StateFlow<Int> = _shots
     fun clearPhotoNote() { _photo.value = null }
 
     fun takePhoto() {
-        val csv = if (_settings.value.thermalCsv) thermal.csv() else null
-        camera.takePhoto(deviceDegrees) { bitmap ->
+        val csv = if (_settings.value.thermalCsv && camera.state.value.combined) thermal.csv() else null
+        _shots.value++
+        camera.takePhoto(deviceDegrees) { photo ->
             viewModelScope.launch {
-                _photo.value = if (bitmap == null) "Could not take the photo" else runCatching { clipStore.savePhoto(bitmap, csv) }
+                _photo.value = if (photo == null) "Could not take the photo" else runCatching { clipStore.savePhoto(photo, csv) }
                     .fold({ if (csv != null) "Photo and temperatures saved" else "Photo saved" }, { "Could not save the photo: ${it.message}" })
                 refreshClips()
             }
@@ -379,7 +403,7 @@ class MainActivity : ComponentActivity() {
     /** Volume keys act as the shutter, so a selfie stick or a Bluetooth remote works too. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (granted.value && !vm.viewing.value && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_CAMERA)) {
-            if (event.repeatCount == 0) vm.toggleRecording()
+            if (event.repeatCount == 0) vm.shutter()
             return true
         }
         return super.onKeyDown(keyCode, event)
