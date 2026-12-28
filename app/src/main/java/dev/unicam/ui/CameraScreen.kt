@@ -18,6 +18,11 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.animation.core.animateFloatAsState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.activity.compose.LocalActivity
+import android.content.pm.ActivityInfo
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -96,6 +101,7 @@ fun PermissionScreen(granted: StateFlow<Boolean>, needed: Array<String>, recheck
 
 @Composable
 fun CameraScreen(vm: CameraViewModel) {
+    HoldPortrait()
     val s by vm.settings.collectAsStateWithLifecycle()
     val cam by vm.camera.state.collectAsStateWithLifecycle()
     val audio by vm.audio.state.collectAsStateWithLifecycle()
@@ -112,7 +118,8 @@ fun CameraScreen(vm: CameraViewModel) {
     var tab by rememberSaveable { mutableStateOf<Tab?>(null) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) } // 0..1 in the preview
     LaunchedEffect(lens.key) { focusPoint = null }
-    val roll = rememberRoll { vm.deviceDegrees = it }
+    val roll = rememberRoll { vm.turnTo(it) }
+    val device by vm.device.collectAsStateWithLifecycle()
 
     Immersive()
     LocalConfiguration.current // Recompose on rotate and fold so the display rotation below is current.
@@ -120,6 +127,9 @@ fun CameraScreen(vm: CameraViewModel) {
         Surface.ROTATION_90 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_270 -> 270; else -> 0
     }
 
+    // Nothing but the phone's own turn, unless Android insists on rotating the screen as well.
+    val turn = (720 - device - displayDegrees) % 360
+    val across = turn % 180 != 0
     LaunchedEffect(displayDegrees) { vm.camera.setDisplay(displayDegrees) }
     SideEffect { backdrop.turn = if (cam.combined) 0 else (360 - displayDegrees) % 360 }
     // The combined picture is never mirrored, unlike a plain front camera preview.
@@ -127,7 +137,7 @@ fun CameraScreen(vm: CameraViewModel) {
         VideoMath.uprightToSensor(x, y, VideoMath.recordingRotation(cam.sensorOrientation, (360 - displayDegrees) % 360, lens.front))
         else VideoMath.viewToSensor(x, y, cam.sensorOrientation, displayDegrees, lens.front)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    CompositionLocalProvider(LocalTurn provides animateTurn(turn)) { BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         // The picture may use the whole display; what is read or touched keeps clear of cutouts and system bars.
         val insets = WindowInsets.safeDrawing.asPaddingValues()
         val direction = LocalLayoutDirection.current
@@ -195,12 +205,10 @@ fun CameraScreen(vm: CameraViewModel) {
             // A surface the camera has drawn to keeps its old size for OpenGL, so the combined picture gets its own.
             key(cam.combined) { Preview(vm.camera, cam.previewSize) { backdrop.view = it } }
             Curtain(vm, s.photoMode)
-            Overlay(s, focusPoint, roll, cam.readout.focused)
+            Overlay(s, focusPoint, roll, turn, cam.readout.focused)
             Blink(vm)
-            if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+            if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).upright())
         }
-
-        Hud(Modifier.align(Alignment.TopStart).padding(start = left, top = top).width(areaW), vm, s, cam, focusPoint != null) { focusPoint = null; vm.camera.focusAt(null) }
 
         // While the mic is off or starting, the drawer keeps the layout it had when the mic was last on.
         var heard by remember { mutableStateOf(audio) }
@@ -228,7 +236,7 @@ fun CameraScreen(vm: CameraViewModel) {
         val controls: @Composable ColumnScope.() -> Unit = {
             if (adjust != null) AdjustCard(vm, s) else align?.let { AlignCard(vm, it, s) } ?: tab?.let { t ->
                 Column(
-                    (if (side) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = areaH * 0.42f))
+                    (if (side || across) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = areaH * 0.42f))
                         .fillMaxWidth().fadingScroll(vertical = true)
                 ) { PanelContent(t, s, lens, cam, audio, vm.lenses, vm.audio::retry, vm::update) { ThermalPanel(vm, s, cam) } }
             }
@@ -236,7 +244,8 @@ fun CameraScreen(vm: CameraViewModel) {
                 Tab.entries.forEach { t -> Chip(t.label, tab == t) { tab = if (tab == t) null else t } }
             }
             // On a short screen an open panel needs their room.
-            if (!side || areaH >= 480.dp || (tab == null && align == null && adjust == null)) {
+            val room = if (side) (if (across) drawer else areaH) else if (across) areaW else 480.dp
+            if (room >= 480.dp || (tab == null && align == null && adjust == null)) {
                 ZoomRow(s, lens, vm)
                 MicStrip(vm.audio, mic, off = s.photoMode) { tab = if (tab == Tab.MIC) null else Tab.MIC }
             }
@@ -246,10 +255,23 @@ fun CameraScreen(vm: CameraViewModel) {
 
         val density = LocalDensity.current
         var full by remember { mutableIntStateOf(with(density) { 260.dp.roundToPx() }) }
-        val drags = if (align == null && adjust == null) Modifier.drags(sheet, side, { if (side) with(density) { drawer.toPx() } else full.toFloat() }, show) else Modifier
+        val drags = if (align == null && adjust == null) Modifier.drags(sheet, side, turn, { if (side) with(density) { drawer.toPx() } else full.toFloat() }, show) else Modifier
+        // What the bar and the drawer leave free, for everything that is read there.
+        Box(Modifier.padding(start = left, top = top, end = right, bottom = bottom).layout { m, c ->
+            val out = openness.value
+            val w = if (side) c.maxWidth - rail.roundToPx() - (out * drawer.toPx()).roundToInt() else c.maxWidth
+            val h = if (side) c.maxHeight else c.maxHeight - BAR.roundToPx() - (out * full).roundToInt()
+            val p = m.measure(Constraints.fixed(w.coerceAtLeast(0), h.coerceAtLeast(0)))
+            layout(p.width, p.height) { p.place(0, 0) }
+        }.turned(turn)) {
+            Hud(Modifier.align(Alignment.TopStart), vm, s, cam, focusPoint != null) { focusPoint = null; vm.camera.focusAt(null) }
+            Column(Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x99000000), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp)) { notes() }
+        }
+        // Turned, the controls get the shape they would have beside the buttons.
+        val sheetContent = @Composable { size: Modifier ->
+            Column(size.turned(turn), if (side || across) Arrangement.Bottom else Arrangement.Top, content = controls)
+        }
         if (side) {
-            Column(Modifier.align(Alignment.BottomStart).padding(start = left, bottom = bottom).width(areaW - drawer - rail)
-                .background(Color(0x99000000)).padding(horizontal = 12.dp)) { notes() }
             // The controls come out from behind the buttons, and the handle rides on their edge.
             Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().then(drags).then(if (sheet.showing) solid else Modifier)
                 // Swiping in from the edge opens the drawer instead of going back.
@@ -259,8 +281,7 @@ fun CameraScreen(vm: CameraViewModel) {
                 if (sheet.showing) Frost(backdrop, { openness.value * 8 }, RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp), Modifier.matchParentSize())
                 Row(Modifier.fillMaxHeight().padding(top = top, end = right, bottom = bottom)) {
                     if (align == null && adjust == null) Handle(sheet, true, show) else Spacer(Modifier.width(HANDLE))
-                    if (sheet.showing) Column(Modifier.revealSide { openness.value }.width(drawer).fillMaxHeight().padding(end = 12.dp, top = 10.dp, bottom = 10.dp),
-                        Arrangement.Bottom, content = controls)
+                    if (sheet.showing) sheetContent(Modifier.revealSide { openness.value }.width(drawer).fillMaxHeight().padding(end = 12.dp, top = 10.dp, bottom = 10.dp))
                     Box(Modifier.width(rail - HANDLE).fillMaxHeight().padding(start = 20.dp, end = 8.dp)) {
                         // Keeps its place, unseen, while the drawer shows the full one.
                         Shutter(vm, cam, countdown > 0, lens, true) { Box(Modifier.graphicsLayer { alpha = 1 - openness.value }) { meter() } }
@@ -268,20 +289,29 @@ fun CameraScreen(vm: CameraViewModel) {
                 }
             }
         } else Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 12.dp)) { notes() }
             Box(Modifier.fillMaxWidth().then(drags).then(solid)) {
                 // The controls come up from behind the bar with the record button, and the handle rides on top of them.
                 Box(Modifier.matchParentSize().background(Color(0x40000000)))
                 if (sheet.showing) Frost(backdrop, { openness.value * 8 }, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), Modifier.matchParentSize())
                 Column(Modifier.fillMaxWidth().padding(start = left, end = right, bottom = bottom).padding(horizontal = 12.dp, vertical = 4.dp)) {
                     if (align == null && adjust == null) Handle(sheet, false, show)
-                    if (sheet.showing) Column(Modifier.reveal({ openness.value }) { full = it }, content = controls)
+                    if (sheet.showing) sheetContent(Modifier.reveal({ openness.value }) { full = it }.fillMaxWidth().then(if (across) Modifier.height(minOf(320.dp, areaH * 0.5f)) else Modifier))
                     // Gives way to the full one in the controls.
                     Box(Modifier.reveal({ 1 - openness.value })) { meter() }
                     Shutter(vm, cam, countdown > 0, lens, false) { }
                 }
             }
         }
+    } }
+}
+
+/** The picture and buttons stay put when the phone turns. Clips are still watched whichever way the phone is held. */
+@Composable
+private fun HoldPortrait() {
+    val activity = LocalActivity.current
+    DisposableEffect(activity) {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
 }
 
@@ -361,7 +391,7 @@ private fun Preview(engine: CameraEngine, size: Size?, onView: (SurfaceView) -> 
 }
 
 @Composable
-private fun Overlay(s: Settings, focus: Offset?, roll: Float?, focused: Boolean) {
+private fun Overlay(s: Settings, focus: Offset?, roll: Float?, turn: Int, focused: Boolean) {
     Canvas(Modifier.fillMaxSize()) {
         val line = Color(0x59FFFFFF)
         if (s.grid) for (i in 1..2) {
@@ -371,7 +401,7 @@ private fun Overlay(s: Settings, focus: Offset?, roll: Float?, focused: Boolean)
         if (s.level && roll != null) {
             val half = size.minDimension * 0.18f
             val level = abs(roll) < 1f
-            rotate(if (level) 0f else -roll) {
+            rotate(turn + if (level) 0f else -roll) {
                 drawLine(if (level) Color(0xFF7CE38B) else Color.White, center - Offset(half, 0f), center + Offset(half, 0f), 2.dp.toPx())
             }
         }
@@ -502,7 +532,7 @@ private fun Shutter(vm: CameraViewModel, cam: CameraState, counting: Boolean, le
                 Modifier.size(60.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape).background(Color(0xFF333333))
                     .clickable(enabled = cam.rec == RecState.IDLE, role = Role.Button) { vm.openViewer() }
                     .semantics { contentDescription = "Play last clip" }
-            ) { thumb?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+            ) { thumb?.let { Image(it, null, Modifier.fillMaxSize().upright(), contentScale = ContentScale.Crop) } }
         }
     }
     val photo = vm.settings.collectAsStateWithLifecycle().value.photoMode && !recording
@@ -521,7 +551,7 @@ private fun Shutter(vm: CameraViewModel, cam: CameraState, counting: Boolean, le
     }
     val mode = @Composable {
         Box(Modifier.size(76.dp, 44.dp), Alignment.Center) {
-            if (cam.rec == RecState.SAVING) Text("Saving…", color = Dim, fontSize = 14.sp)
+            if (cam.rec == RecState.SAVING) Text("Saving…", Modifier.upright(), color = Dim, fontSize = 14.sp)
             else if (!recording) ModeSwitch(photo, !counting, vm::setPhotoMode)
         }
     }

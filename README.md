@@ -3,7 +3,7 @@
 One Android camera app for cheap USB cameras, so you don't need the app that came in the box.
 
 Plug in a thermal camera and its picture is laid over your phone's own video, with live temperatures. Without one,
-UniCam is a video recorder with manual controls that works with any microphone, including Bluetooth.
+UniCam is a photo and video camera with manual controls that works with any microphone, including Bluetooth.
 
 ## Supported cameras
 

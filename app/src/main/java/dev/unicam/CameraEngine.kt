@@ -68,6 +68,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
     private var active = false
     private var thermalOn = false
     private var displayDegrees = 0
+    private var deviceDegrees = 0
     private var compositor: Compositor? = null
     private var surface: Surface? = null
     private var surfaceSize: Size? = null
@@ -108,6 +109,9 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         }
     }
 
+    /** How far the phone itself is turned, for labels in the picture. */
+    fun setDevice(degrees: Int) = post { deviceDegrees = degrees; aim() }
+
     /** Clockwise turn that makes the sensor's picture upright on this screen. */
     private fun displayRotation(l: Lens) = VideoMath.recordingRotation(l.sensorOrientation, (360 - displayDegrees) % 360, l.front)
 
@@ -119,7 +123,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         val l = lens ?: return
         compositor?.previewRotation = displayRotation(l)
         // While recording, labels stay upright for the clip.
-        if (!recording()) thermal.hudRotation = displayRotation(l)
+        if (!recording()) thermal.hudRotation = VideoMath.recordingRotation(l.sensorOrientation, deviceDegrees, l.front)
     }
 
     /** Takes a photo in photo mode, or of the combined picture, which works during a recording too. */

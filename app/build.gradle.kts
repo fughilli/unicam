@@ -11,9 +11,10 @@ android {
     defaultConfig {
         applicationId = "io.github.fughilli.unicam"
         minSdk = 36
-        targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.1"
+        // From 37 on, Android ignores an app's fixed orientation on large screens, such as an unfolded phone.
+        targetSdk = 36
+        versionCode = 3
+        versionName = "1.1"
         manifestPlaceholders["label"] = "UniCam"
     }
     buildTypes {

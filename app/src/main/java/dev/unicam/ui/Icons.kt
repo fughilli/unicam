@@ -46,7 +46,7 @@ fun IconButton(icon: ImageVector, label: String, enabled: Boolean = true, onClic
     Box(
         Modifier.size(44.dp).clip(CircleShape).background(Color(0x33FFFFFF)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }, Alignment.Center,
-    ) { Image(icon, null, Modifier.size(24.dp), alpha = if (enabled) 1f else 0.4f) }
+    ) { Image(icon, null, Modifier.size(24.dp).upright(), alpha = if (enabled) 1f else 0.4f) }
 }
 
 /** Photo or video, with the current one lit. */
@@ -58,7 +58,7 @@ fun ModeSwitch(photo: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
             Box(
                 Modifier.size(38.dp, 44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) Color(0xFFFFC857) else Color.Transparent)
                     .clickable(enabled = enabled, role = Role.Tab) { onChange(mode) }.semantics { contentDescription = label; selected = on }, Alignment.Center,
-            ) { Image(icon, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(if (on) Color.Black else Color.White), alpha = if (enabled) 1f else 0.4f) }
+            ) { Image(icon, null, Modifier.size(22.dp).upright(), colorFilter = ColorFilter.tint(if (on) Color.Black else Color.White), alpha = if (enabled) 1f else 0.4f) }
         }
     }
 }

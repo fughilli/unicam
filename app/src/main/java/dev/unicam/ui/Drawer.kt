@@ -67,10 +67,10 @@ fun rememberDrawer(open: Boolean): Drawer {
 
 /**
  * Moves the drawer by dragging anywhere on this, including on lists inside it that cannot scroll any further. [travel]
- * is how many pixels the drawer moves between its two ends.
+ * is how many pixels the drawer moves between its two ends, and [turn] how far those lists are [turned].
  */
 @Composable
-fun Modifier.drags(drawer: Drawer, side: Boolean, travel: () -> Float, onOpen: (Boolean) -> Unit): Modifier {
+fun Modifier.drags(drawer: Drawer, side: Boolean, turn: Int, travel: () -> Float, onOpen: (Boolean) -> Unit): Modifier {
     val scope = rememberCoroutineScope()
     val fling = with(LocalDensity.current) { 200.dp.toPx() }
     val range by rememberUpdatedState(travel)
@@ -86,10 +86,12 @@ fun Modifier.drags(drawer: Drawer, side: Boolean, travel: () -> Float, onOpen: (
         drawer.dragging = false
         report(drawer.open)
     }
-    val lists = remember(drawer, side) {
+    val lists = remember(drawer, side, turn) {
         object : NestedScrollConnection {
-            fun along(o: Offset) = if (side) o.x else o.y
-            fun only(v: Float) = if (side) Offset(v, 0f) else Offset(0f, v)
+            // Lists report in their own directions. This is the closing one as they see it.
+            val shut = when ((turn + if (side) 0 else 270) % 360) { 0 -> Offset(1f, 0f); 90 -> Offset(0f, -1f); 180 -> Offset(-1f, 0f); else -> Offset(0f, 1f) }
+            fun along(o: Offset) = o.x * shut.x + o.y * shut.y
+            fun only(v: Float) = shut * v
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 // Once it is on the move, the drawer comes before the list.
                 if (!drawer.dragging || source != NestedScrollSource.UserInput) return Offset.Zero
@@ -105,7 +107,7 @@ fun Modifier.drags(drawer: Drawer, side: Boolean, travel: () -> Float, onOpen: (
             }
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (!drawer.dragging) return Velocity.Zero
-                letGo(if (side) available.x else available.y)
+                letGo(along(Offset(available.x, available.y)))
                 return available
             }
         }

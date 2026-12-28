@@ -1,0 +1,4 @@
+- Photo mode, with or without a thermal camera
+- Controls keep their places when you turn the phone; icons and text turn upright instead
+- Swipe in from the bottom edge to open the controls, and drag anywhere in them to close
+- Icon buttons for photo/video, switching cameras and pausing

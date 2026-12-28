@@ -1,4 +1,4 @@
-UniCam aims to replace the apps that come with cheap USB cameras. Plug in a thermal camera and its picture is laid over your phone's own video, with live temperatures. Without one, it is a video recorder with manual controls that works with any microphone.
+UniCam aims to replace the apps that come with cheap USB cameras. Plug in a thermal camera and its picture is laid over your phone's own video, with live temperatures. Without one, it is a photo and video camera with manual controls that works with any microphone.
 
 - Thermal overlay that lines itself up with the phone's camera and adjusts for distance
 - Temperatures at the hottest and coldest spots and anywhere you tap, in °C or °F

@@ -2,6 +2,8 @@ package dev.unicam
 
 import android.Manifest
 import android.app.Application
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraManager
 import android.os.Bundle
@@ -59,7 +61,18 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     val countdown: StateFlow<Int> = _countdown
     private var timer: Job? = null
     /** Clockwise degrees the device is turned from its natural orientation, in steps of 90. */
-    var deviceDegrees = 0
+    private val _device = MutableStateFlow(0)
+    /** Quarter turn the phone is held at, clockwise from upright. */
+    val device: StateFlow<Int> = _device
+    private val deviceDegrees get() = _device.value
+    private var held = false
+    /** With [hold], later sensor readings are ignored. Only for tests. */
+    fun turnTo(degrees: Int, hold: Boolean = false) {
+        if (held && !hold) return
+        held = hold
+        _device.value = degrees
+        camera.setDevice(degrees)
+    }
 
     fun update(change: (Settings) -> Settings) {
         val wanted = change(_settings.value)
@@ -376,6 +389,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        testTurn(intent)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             MaterialTheme(darkColorScheme(primary = Color(0xFFFFC857), onPrimary = Color.Black, surface = Color(0xFF141414))) {
@@ -385,6 +399,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); testTurn(intent) }
+
+    /** `am start … --ei turn 90` stands in for turning the phone, in debug builds. */
+    private fun testTurn(i: Intent) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && i.hasExtra("turn")) vm.turnTo(i.getIntExtra("turn", 0), hold = true)
     }
 
     override fun onStart() { super.onStart(); started = true; checkPermissions() }
