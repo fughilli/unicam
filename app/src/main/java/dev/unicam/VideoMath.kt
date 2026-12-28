@@ -48,6 +48,13 @@ object VideoMath {
         return uprightToSensor(vx, y, rot)
     }
 
+    /** The other way round. */
+    fun sensorToView(u: Float, v: Float, sensorOrientation: Int, displayDegrees: Int, front: Boolean): Pair<Float, Float> {
+        val rot = ((if (front) sensorOrientation + displayDegrees else sensorOrientation - displayDegrees) + 360) % 360
+        val (x, y) = sensorToUpright(u, v, rot)
+        return (if (front) 1 - x else x) to y
+    }
+
     /** [rot] is the clockwise turn that makes the sensor's picture upright. All positions are 0..1. */
     fun uprightToSensor(x: Float, y: Float, rot: Int): Pair<Float, Float> = when (rot) {
         90 -> y to 1 - x

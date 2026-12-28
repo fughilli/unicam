@@ -20,6 +20,7 @@ UniCam is a photo and video camera with manual controls that works with any micr
 - **Photos and video** with the overlay and temperatures in the picture. Photos can also save every pixel's temperature as CSV
 - **Any microphone**, with live levels and a clipping warning
 - **Manual control** of exposure, focus, color and zoom
+- **Laser depth map** on the screen, from the phone's own rangefinder (Pixel phones that report it)
 
 ## Install
 

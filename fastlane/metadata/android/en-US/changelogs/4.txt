@@ -1,0 +1,2 @@
+- Laser depth map: shows the distances the phone's rangefinder reports, over the picture (Tools)
+- The photo/video switch can be dragged, and a tap anywhere on it switches

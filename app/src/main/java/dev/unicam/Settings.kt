@@ -93,6 +93,8 @@ data class Settings(
 
     val grid: Boolean = true,
     val level: Boolean = true,
+    /** Shows what the laser rangefinder reports, on the screen only. */
+    val depthMap: Boolean = false,
     val timerSec: Int = 0,
     /** Only the record row and mic level show, to leave room for the picture. */
     val controlsHidden: Boolean = false,

@@ -60,9 +60,12 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
 
     private val _state = MutableStateFlow(CameraState())
     val state: StateFlow<CameraState> = _state
+    private val _laser = MutableStateFlow<FloatArray?>(null)
+    /** The laser rangefinder's zones in millimetres, while something uses them. */
+    val laser: StateFlow<FloatArray?> = _laser
 
     private data class SessionKey(
-        val photo: Boolean, val lens: String, val spec: VideoSpec, val stabilization: Stabilization, val surface: Surface, val combined: Boolean,
+        val photo: Boolean, val lens: String, val spec: VideoSpec, val stabilization: Stabilization, val surface: Surface, val combined: Boolean, val laser: Boolean,
     )
 
     private var active = false
@@ -283,7 +286,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
 
         if (device?.id != l.cameraId) return open(l.cameraId)
         val spec = VideoSpec(s.codec, s.width, s.height, s.fps, s.effectiveBitrateMbps() * 1_000_000, s.hdr)
-        val key = SessionKey(s.photoMode && !combined && l.photoSize != null, l.key, spec, s.stabilization, target, combined)
+        val key = SessionKey(s.photoMode && !combined && l.photoSize != null, l.key, spec, s.stabilization, target, combined, laserWanted(l))
         // A combined session survives a resize, so turning the phone does not interrupt it.
         if (surfaceSize != preview && !(combined && key == sessionKey)) return closeSession()
         if (key != sessionKey) createSession(key, l, s) else if (session != null) repeat(false)
@@ -357,7 +360,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
 
                     override fun onConfigureFailed(cs: CameraCaptureSession) {
                         if (gen != generation) return
-                        if (key.combined && laserOk && l.has(LASER_ON)) { laserOk = false; sessionKey = null; return reconcile() }
+                        if (key.laser && laserOk) { laserOk = false; sessionKey = null; return reconcile() }
                         // Keep sessionKey, so this combination is not retried until a setting changes.
                         fail(if (key.photo) "This camera cannot take photos with these settings." else "This camera cannot combine ${s.width}x${s.height}, ${s.fps} fps" +
                             (if (s.hdr) ", HDR" else "") + " and ${s.stabilization.label.lowercase()} stabilization. Change one of them.")
@@ -366,7 +369,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
             config.sessionParameters = device!!.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).also { b ->
                 (if (key.photo) l.photoFps else l.fpsRange(s.fps))?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                 Tuning(l, b).stabilization(s)
-                if (key.combined) laser(l, b)
+                if (key.laser) laser(l, b)
             }.build()
             device!!.createCaptureSession(config)
         }
@@ -381,7 +384,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
             if (toRecorder) b.addTarget(recorder!!.inputSurface)
         }
         tune(l, b)
-        if (mixer != null) laser(l, b)
+        if (laserWanted(l)) laser(l, b)
         afTrigger?.let { b.set(CaptureRequest.CONTROL_AF_TRIGGER, it) }
         return b.build()
     }
@@ -392,16 +395,18 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         if (stills != null && s.exposure != Exposure.MANUAL) l.photoFps?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
     }
 
+    private fun laserWanted(l: Lens) = laserOk && l.has(LASER_ON) && (thermalOn || settings?.depthMap == true)
+
     /** Pixel's undocumented switch for the laser rangefinder's readings. Off for good if a session ever fails with it. */
     private fun laser(l: Lens, b: CaptureRequest.Builder) {
-        if (laserOk && l.has(LASER_ON)) runCatching { b.set(CaptureRequest.Key(LASER_ON, ByteArray::class.java), byteArrayOf(1)) }
+        runCatching { b.set(CaptureRequest.Key(LASER_ON, ByteArray::class.java), byteArrayOf(1)) }
             .onFailure { laserOk = false; Log.w(TAG, "laser", it) }
     }
     private var laserOk = true
     private var lastRange = 0L
 
     private fun zones(result: TotalCaptureResult): FloatArray? =
-        if (!laserOk || lens?.has(LASER_ON) != true || !_state.value.combined) null
+        if (lens?.let(::laserWanted) != true) null
         else runCatching { result.get(CaptureResult.Key(LASER_ZONES, FloatArray::class.java)) }.getOrNull()
 
     private fun logRange(result: TotalCaptureResult) {
@@ -427,8 +432,10 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
             // Remembered from auto white balance, as the starting point for manual gains.
             if (result.get(CaptureResult.CONTROL_AWB_MODE) != CameraMetadata.CONTROL_AWB_MODE_OFF)
                 sensorTransform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)
-            result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { thermal.onFocus(it, zones(result)) }
-            if (_state.value.combined) logRange(result)
+            val seen = zones(result)
+            if (_laser.value?.contentEquals(seen ?: FloatArray(0)) != true) _laser.value = seen
+            result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { thermal.onFocus(it, seen) }
+            if (_state.value.combined || seen != null) logRange(result)
             val now = System.nanoTime()
             if (now - lastReadout < 200_000_000) return
             lastReadout = now
@@ -456,6 +463,7 @@ class CameraEngine(private val context: Context, private val audio: AudioEngine,
         compositor?.release()
         compositor = null
         deliver(null)
+        _laser.value = null
         stills?.close(); stills = null
         // A recorder that is still saving frees itself when done.
         if (_state.value.rec == RecState.IDLE) { recorder?.discard(); recorder = null }

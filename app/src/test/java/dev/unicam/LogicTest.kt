@@ -277,4 +277,12 @@ class LogicTest {
         val (u, v) = fit.inverse().map(256.0, 192.0)!!
         assertTrue(u <= 1.000001 && v <= 1.000001 && maxOf(u, v) > 0.999)
     }
+
+    @Test fun `the way from sensor to view undoes the way back`() {
+        for (front in listOf(false, true)) for (sensor in listOf(90, 270)) for (display in listOf(0, 90, 180, 270)) {
+            val (u, v) = VideoMath.viewToSensor(0.2f, 0.7f, sensor, display, front)
+            val (x, y) = VideoMath.sensorToView(u, v, sensor, display, front)
+            assertEquals(0.2f, x, 1e-5f); assertEquals(0.7f, y, 1e-5f)
+        }
+    }
 }

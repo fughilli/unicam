@@ -24,6 +24,9 @@ class ZoneField(val diopters: FloatArray) {
         /** Tangent of half the grid's field of view, estimated from views where a knee and a hand filled known zones. */
         const val HALF = 0.38
 
+        /** Whether a zone, in millimetres, holds a reading at all. */
+        fun seen(mm: Float) = mm.isFinite() && mm > 0
+
         /** Typical distance in the middle of the laser's square grid of [zones], in the same unit; null if too few saw anything. */
         fun middle(zones: FloatArray): Float? {
             val n = sqrt(zones.size.toDouble()).toInt()

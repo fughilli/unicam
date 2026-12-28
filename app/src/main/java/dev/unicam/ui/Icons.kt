@@ -1,5 +1,25 @@
 package dev.unicam.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +43,6 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 
 object Icons {
@@ -49,16 +68,37 @@ fun IconButton(icon: ImageVector, label: String, enabled: Boolean = true, onClic
     ) { Image(icon, null, Modifier.size(24.dp).upright(), alpha = if (enabled) 1f else 0.4f) }
 }
 
-/** Photo or video, with the current one lit. */
+/** Photo on the left, video on the right. A tap anywhere switches; the thumb can also be dragged, and snaps to an end. */
 @Composable
 fun ModeSwitch(photo: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0x33FFFFFF))) {
-        for ((mode, icon, label) in listOf(Triple(true, Icons.Photo, "Photo mode"), Triple(false, Icons.Video, "Video mode"))) {
-            val on = mode == photo
-            Box(
-                Modifier.size(38.dp, 44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) Color(0xFFFFC857) else Color.Transparent)
-                    .clickable(enabled = enabled, role = Role.Tab) { onChange(mode) }.semantics { contentDescription = label; selected = on }, Alignment.Center,
-            ) { Image(icon, null, Modifier.size(22.dp).upright(), colorFilter = ColorFilter.tint(if (on) Color.Black else Color.White), alpha = if (enabled) 1f else 0.4f) }
+    val density = LocalDensity.current
+    val travel = with(density) { 38.dp.toPx() }
+    val flick = with(density) { 200.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    val at = remember { Animatable(if (photo) 0f else 1f) }
+    var video by remember { mutableStateOf(!photo) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(photo) { video = !photo }
+    LaunchedEffect(video, dragging) { if (!dragging) at.animateTo(if (video) 1f else 0f, spring(Spring.DampingRatioNoBouncy, 700f)) }
+    fun set(to: Boolean) { video = to; if (to == photo) onChange(!to) }
+    Box(
+        Modifier.size(76.dp, 44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0x33FFFFFF))
+            .draggable(
+                rememberDraggableState { by -> scope.launch(start = CoroutineStart.UNDISPATCHED) { at.snapTo((at.value + by / travel).coerceIn(0f, 1f)) } },
+                Orientation.Horizontal, enabled,
+                onDragStarted = { dragging = true },
+                onDragStopped = { speed -> set(if (abs(speed) > flick) speed > 0 else at.value > 0.5f); dragging = false },
+            )
+            .clickable(enabled = enabled, role = Role.Switch, onClickLabel = if (video) "Switch to photos" else "Switch to video") { set(!video) }
+            .semantics { contentDescription = if (video) "Video mode" else "Photo mode" },
+    ) {
+        Box(Modifier.offset { IntOffset((at.value * travel).roundToInt(), 0) }.size(38.dp, 44.dp).background(Color(0xFFFFC857), RoundedCornerShape(22.dp)))
+        Row {
+            for ((icon, end) in listOf(Icons.Photo to 0f, Icons.Video to 1f)) Box(Modifier.size(38.dp, 44.dp), Alignment.Center) {
+                // Darkens as the thumb comes under it.
+                val tint = lerp(Color.Black, Color.White, abs(at.value - end))
+                Image(icon, null, Modifier.size(22.dp).upright(), colorFilter = ColorFilter.tint(tint), alpha = if (enabled) 1f else 0.4f)
+            }
         }
     }
 }

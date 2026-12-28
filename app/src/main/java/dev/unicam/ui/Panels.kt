@@ -198,6 +198,10 @@ private fun ToolsPanel(s: Settings, l: Lens, update: Update) {
     Choice("Timer", listOf("Off" to 0, "3 s" to 3, "5 s" to 5, "10 s" to 10), s.timerSec) { v -> update { it.copy(timerSec = v) } }
     Toggle("Grid", s.grid) { v -> update { it.copy(grid = v) } }
     Toggle("Horizon level", s.level) { v -> update { it.copy(level = v) } }
+    if (l.hasLaser) {
+        Toggle("Laser depth map", s.depthMap) { v -> update { it.copy(depthMap = v) } }
+        if (s.depthMap) Note("The laser rangefinder's 8 × 8 zones, in metres. Empty zones had no reading. Only on the screen, not in photos or video.")
+    }
     Note("Either volume key starts and stops recording.")
 }
 

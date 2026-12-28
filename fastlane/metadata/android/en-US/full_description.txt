@@ -5,6 +5,7 @@ UniCam aims to replace the apps that come with cheap USB cameras. Plug in a ther
 - Photos and video with the overlay in the picture, and every pixel's temperature as CSV
 - Any microphone, including Bluetooth, with live levels and a clipping warning
 - Manual exposure, focus, color and zoom
+- Laser depth map on the screen, on Pixel phones that report it
 
 Supported USB cameras: Raythink IX1 Go (thermal). Standard USB cameras and borescopes are planned.
 

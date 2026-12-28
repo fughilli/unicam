@@ -205,6 +205,14 @@ fun CameraScreen(vm: CameraViewModel) {
             // A surface the camera has drawn to keeps its old size for OpenGL, so the combined picture gets its own.
             key(cam.combined) { Preview(vm.camera, cam.previewSize) { backdrop.view = it } }
             Curtain(vm, s.photoMode)
+            if (s.depthMap && lens.hasLaser) {
+                val frame = lens.frame(s, cam.combined)
+                val camera = remember(lens.key, frame, s.zoom) { lens.intrinsics(frame.width.toDouble() / frame.height, s.zoom.toDouble()) }
+                DepthMap(vm.camera, camera, turn) { u, v ->
+                    if (cam.combined) VideoMath.sensorToUpright(u, v, VideoMath.recordingRotation(cam.sensorOrientation, (360 - displayDegrees) % 360, lens.front))
+                    else VideoMath.sensorToView(u, v, cam.sensorOrientation, displayDegrees, lens.front)
+                }
+            }
             Overlay(s, focusPoint, roll, turn, cam.readout.focused)
             Blink(vm)
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).upright())
